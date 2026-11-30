@@ -217,6 +217,22 @@ public class Match {
         return snapshot;
     }
 
+    // Punktestand des Spielers zu Beginn der aktuellen Aufnahme (vor dem ersten der max. 3 Darts).
+    // Wird beim Überwerfen gebraucht: alle Darts dieser Aufnahme zählen dann nicht.
+    // Muss NACH recordThrow() des aktuellen Wurfs aufgerufen werden.
+    public int getTurnStartScore(UUID playerId) {
+        // Vor dem aktuellen Wurf in dieser Aufnahme schon geworfene Darts
+        int dartsBefore = 3 - gameState.getThrowsleft();
+        List<ThrowSnapshot> list = new ArrayList<>(history);
+        int index = list.size() - 1 - dartsBefore; // Snapshot vor dem ersten Dart dieser Aufnahme
+        if (index < 0) {
+            return getScore(playerId);
+        }
+        ThrowSnapshot first = list.get(index);
+        Integer score = first.getScores().get(playerId);
+        return score != null ? score : getScore(playerId);
+    }
+
     // Setzt den Spielzustand auf den Stand vor dem letzten Wurf zurück
     public boolean undoLastThrow() {
         ThrowSnapshot snapshot = history.pollLast();

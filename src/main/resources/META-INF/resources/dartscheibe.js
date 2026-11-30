@@ -55,6 +55,20 @@ function showThrowToast(title, text, validation) {
     });
 }
 
+// Überworfen: Hinweis anzeigen. Der Wurf wird trotzdem gesendet – das Backend setzt die Punkte
+// auf den Stand vor der Aufnahme zurück und gibt an den nächsten Spieler weiter.
+function showBustToast(validation) {
+    Swal.fire({
+        title: validation.title,
+        text: validation.text,
+        icon: 'warning',
+        toast: true,
+        position: 'top-end',
+        timer: 2500,
+        showConfirmButton: false
+    });
+}
+
 function polarToCartesian(r, angleDeg) {
     const angleRad = (angleDeg - 90) * Math.PI / 180.0;
     return [r * Math.cos(angleRad), r * Math.sin(angleRad)];
@@ -113,6 +127,12 @@ function createRing(startR, endR, ringName) {
             try {
                 const validation = await validateThrow(score, isDouble, isTriple);
 
+                if (validation.bust) {
+                    showBustToast(validation);
+                    sendThrow(score, isDouble, isTriple);
+                    return;
+                }
+
                 if (!validation.valid) {
                     Swal.fire({
                         title: validation.title,
@@ -158,6 +178,12 @@ bull1.addEventListener("click", async () => {
     try{
         const validation = await validateThrow(25, false, false);
 
+        if (validation.bust) {
+            showBustToast(validation);
+            sendThrow(25, false, false);
+            return;
+        }
+
         if(!validation.valid){
             Swal.fire({
                 title: validation.title,
@@ -191,6 +217,12 @@ bull2.addEventListener("click", async () => {
 
     try {
         const validation = await validateThrow(50, true, false);
+
+        if (validation.bust) {
+            showBustToast(validation);
+            sendThrow(50, true, false);
+            return;
+        }
 
         if(!validation.valid){
             Swal.fire({
