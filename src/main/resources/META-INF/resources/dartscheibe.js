@@ -286,7 +286,7 @@ async function sendThrow(score, isDouble = false, isTriple = false) {
         });
 
         if(response.ok) {
-            setTimeout(() => window.location.reload(), 2000);
+            await refreshMatchInfo();
         } else {
             Swal.fire({
                 title: "Error",
@@ -300,6 +300,34 @@ async function sendThrow(score, isDouble = false, isTriple = false) {
         }
     } catch (error) {
         console.error("Fehler beim Senden des Wurfes", error);
+    }
+}
+
+// Aktualisiert nur den Spielerbereich (linke Hälfte) statt die ganze Seite neu zu laden.
+// Die Seite wird im Hintergrund geholt und nur ".match-info" ausgetauscht – Dartscheibe und Meldungen bleiben stehen.
+// Bei Spielende (Gewinner / Unentschieden) oder beendetem Match wird doch neu geladen (Konfetti, Gewinner-Anzeige).
+async function refreshMatchInfo() {
+    try {
+        const response = await fetch('/dartboard', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Status ' + response.status);
+        const newDoc = new DOMParser().parseFromString(await response.text(), 'text/html');
+
+        const newInfo = newDoc.querySelector('.match-info');
+        const oldInfo = document.querySelector('.match-info');
+        if (!newInfo || !oldInfo || newDoc.querySelector('.gewinner-Alert')) {
+            window.location.reload();
+            return;
+        }
+        oldInfo.replaceWith(document.importNode(newInfo, true));
+
+        // "Rückgängig" nur sperren, wenn es noch keinen Wurf gibt
+        const newBoard = newDoc.getElementById('dartboard');
+        if (newBoard) {
+            resetButton.disabled = newBoard.dataset.historyEmpty === 'true';
+        }
+    } catch (error) {
+        console.error("Fehler beim Aktualisieren der Spieleranzeige – lade Seite neu", error);
+        window.location.reload();
     }
 }
 
@@ -392,7 +420,7 @@ document.getElementById("resetButton").addEventListener("click", async function(
                 timer: 2000,
                 showConfirmButton: false
             });
-            setTimeout(() => window.location.reload(), 2000);
+            await refreshMatchInfo();
         } else {
             Swal.fire({
                 title: "Fehler",
@@ -450,8 +478,11 @@ socket.onmessage = function(event) {
                 icon: data.alertIcon,
                 confirmButtonText: 'OK'
             }).then(() => {
-                window.location.reload();
+                refreshMatchInfo();
             });
+        } else {
+            // Wurf von der Kamera ohne Popup -> Anzeige sofort aktualisieren
+            refreshMatchInfo();
         }
     }
 };
