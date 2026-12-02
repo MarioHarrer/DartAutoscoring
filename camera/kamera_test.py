@@ -37,23 +37,28 @@ MODEL_CFG = "configs/sam2.1/sam2.1_hiera_l.yaml"
 # durch den 3 zeilen habe ich den pfad sodass ich dann später das sam2 Model laden kann
 
 # --- NEU: GESCHWINDIGKEIT ---
-# Größe des SAM2-Modells. Kleinere Modelle sind auf der CPU deutlich schneller:
+# Verfügbare SAM2-Modelle. Kleinere Modelle sind auf der CPU deutlich schneller:
 # "large" (am genauesten, am langsamsten) | "base_plus" | "small" | "tiny" (am schnellsten)
-# Die passende .pt-Datei muss im Ordner sam_checkpoints liegen, sonst wird automatisch "large" verwendet.
-SAM2_MODEL_SIZE = "small"
+# Die passende .pt-Datei muss im Ordner sam_checkpoints liegen.
 SAM2_MODELS = {
     "large": ("sam2.1_hiera_large.pt", "configs/sam2.1/sam2.1_hiera_l.yaml"),
     "base_plus": ("sam2.1_hiera_base_plus.pt", "configs/sam2.1/sam2.1_hiera_b+.yaml"),
     "small": ("sam2.1_hiera_small.pt", "configs/sam2.1/sam2.1_hiera_s.yaml"),
     "tiny": ("sam2.1_hiera_tiny.pt", "configs/sam2.1/sam2.1_hiera_t.yaml"),
 }
-_ckpt_name, _ckpt_cfg = SAM2_MODELS.get(SAM2_MODEL_SIZE, SAM2_MODELS["large"])
-_ckpt_path = os.path.join(BASE_DIR, "sam_checkpoints", _ckpt_name)
-if os.path.exists(_ckpt_path):
-    CHECKPOINT, MODEL_CFG = _ckpt_path, _ckpt_cfg
-else:
-    print(f"⚠️ {_ckpt_name} nicht gefunden – verwende sam2.1_hiera_large.pt")
-    SAM2_MODEL_SIZE = "large"
+
+# --- NEU: AUSWERTUNGSMODUS (im Dashboard umschaltbar) ---
+# "fast"    = Schnell: SAM2 small + Schnellmodus ohne SAM2, wenn das Differenzbild eindeutig ist (ca. 2 s pro Kamera)
+# "precise" = Genau:   SAM2 large, IMMER volle Segmentierung, kein Schnellmodus (ca. 7-8 s pro Kamera)
+# Beim Start werden beide Modelle geladen, damit der Wechsel sofort wirkt (braucht mehr Arbeitsspeicher).
+# NEU: "diff" = Nur Schnell: NIE SAM2, die Achse kommt immer direkt aus dem Differenzbild (Millisekunden pro Kamera).
+#              Auch bei unklarem Differenzbild wird nicht auf SAM2 ausgewichen.
+ANALYSIS_MODES = {
+    "diff": {"label": "Nur Schnell", "model": None, "fast_mode": True},
+    "fast": {"label": "Schnell", "model": "small", "fast_mode": True},
+    "precise": {"label": "Genau", "model": "large", "fast_mode": False},
+}
+DEFAULT_ANALYSIS_MODE = "precise"  # Mit diesem Modus startet das Programm
 
 # Schnellmodus: Ist der Differenz-Fleck eindeutig länglich (= Pfeil), wird die Achse direkt
 # aus dem Differenzbild berechnet und SAM2 übersprungen (Millisekunden statt Sekunden).
@@ -79,6 +84,36 @@ AUTO_CHANGE_MAX_RATIO = 0.08  # Mehr Veränderung als 8 % = Hand / Person / Pfei
 AUTO_MAX_THROW_MOTION = 1.5  # Bewegung länger als 1,5 s = jemand an der Scheibe (z.B. Pfeile ziehen) -> kein Wurf
 AUTO_BG_REFRESH_TIME = 2.0  # Alle 2 s Ruhe wird geprüft und der Hintergrund aufgefrischt (z.B. Lichtänderung)
 AUTO_SETTLE_TIME = 2.0  # Nach einer großen Veränderung (Pfeile ziehen) erst nach 2 s völliger Ruhe wieder Würfe werten
+
+# --- NEU: AUSREISSER-FILTER (gilt in beiden Auswertungsmodi) ---
+# Passt bei 3 Kameras eine Linie überhaupt nicht zu den anderen beiden (z.B. weil SAM2 zwei Pfeile als ein
+# Objekt erwischt hat), wird sie für diesen Wurf ignoriert. Solange alle Linien zusammenpassen, ändert sich nichts.
+USE_OUTLIER_FILTER = True
+OUTLIER_MAX_DIST = 30  # Pixel auf der 800x800-Scheibe, ab der eine Linie als Ausreißer gilt (Triple-Ring ca. 25 px)
+
+# --- NEU: NUR DEN NEUEN PFEIL SEGMENTIEREN (Gedächtnis für alte Pfeile) ---
+# SAM2 segmentiert das KAMERABILD, nicht das Differenzbild - das Differenzbild liefert nur die Klickpunkte.
+# Stecken schon Pfeile direkt daneben, hält SAM2 die gleich aussehenden Pfeile oft für EIN Objekt.
+# Lösung: Pro Kamera werden die Masken der bereits geworfenen Pfeile gemerkt. Beim nächsten Wurf
+#   1. bekommen die alten Pfeile negative Klickpunkte ("das hier NICHT"),
+#   2. werden SAM2-Masken bestraft, die alte Pfeile enthalten,
+#   3. wird die Fläche der alten Pfeile aus der fertigen Maske entfernt.
+# Ob ein alter Pfeil noch steckt, wird jedes Mal am Hintergrundbild geprüft -> nach dem Pfeile-Ziehen fällt er weg.
+USE_OLD_DART_MEMORY = True
+OLD_DART_MAX = 4  # So viele alte Pfeile pro Kamera werden höchstens gemerkt
+OLD_DART_MATCH_DIFF = 30  # Mittlerer Grauwert-Unterschied, bis zu dem ein alter Pfeil als "steckt noch" gilt
+OLD_DART_WEIGHT = 1.0  # Wie stark Masken bestraft werden, die alte Pfeile enthalten
+OLD_DART_MARGIN = 4  # Alte Pfeil-Masken um so viele Pixel aufdicken (Kanten, leichtes Zittern)
+
+# --- NEU: GANZEN PFEIL ERFASSEN (nicht nur den Flight) ---
+# Im Differenzbild ist der breite Flight oft der größte Fleck, der dünne Schaft mit der Spitze zerfällt in
+# eigene kleine Flecken. Bisher wurde nur der größte Fleck genutzt -> Klickpunkte nur auf dem Flight ->
+# SAM2 segmentierte nur den Flight und die Spitze fehlte.
+# Jetzt werden alle Flecken, die auf der Verlängerung des Flights liegen, zum neuen Pfeil gezählt.
+DART_PART_MIN_AREA = 8  # Kleinere Flecken sind Rauschen und werden ignoriert
+DART_PART_MAX_DIST = 25  # Max. seitlicher Abstand (Pixel) eines Flecks zur Pfeil-Achse
+DART_PART_MAX_ALONG = 4.0  # Wie weit (x Länge des Flights) ein Fleck entlang der Achse entfernt sein darf
+POINT_COVER_WEIGHT = 0.5  # Wie stark Masken bevorzugt werden, die ALLE Klickpunkte (bis zur Spitze) enthalten
 
 # Ziel-Koordinaten für die Homographie (Double-Ring)
 # ZIEL-SCHABLONE FÜR DIE ENTZERRUNG:
@@ -113,6 +148,9 @@ dashboard_frames = {
 
 # Globale Referenz für das Linien-State, damit das Web-Dashboard Kameras direkt per Klick umschalten kann
 global_app_state = {'lines_data': [], 'board_img': np.zeros((SIZE, SIZE, 3), dtype=np.uint8)}
+
+# NEU: Gedächtnis der bereits geworfenen Pfeile pro Kamera: {cid: [{'mask': bool-Maske, 'gray': Grauwerte}, ...]}
+old_dart_memory = {}
 
 
 @app.route('/api/camera/start', methods=['POST'])
@@ -174,6 +212,38 @@ trigger_throw = False
 # NEU: Automatik-Modus (False = Manuell mit Buttons, True = Automatisch per Bewegungserkennung)
 auto_mode = False
 auto_status = "Manueller Modus"  # Text für die Statusanzeige im Dashboard
+
+# NEU: Aktueller Auswertungsmodus ("fast" oder "precise"), im Dashboard umschaltbar
+analysis_mode = DEFAULT_ANALYSIS_MODE
+
+
+@app.route('/api/analysis')
+def get_analysis_mode():
+    """ Liefert dem Dashboard den Auswertungsmodus und welche Modelle geladen sind """
+    mode_cfg = ANALYSIS_MODES[analysis_mode]
+    return jsonify({
+        "mode": analysis_mode,
+        "label": mode_cfg["label"],
+        "model": mode_cfg["model"],
+        "available_models": list(predictors.keys())
+    })
+
+
+@app.route('/api/analysis/<mode>', methods=['POST'])
+def set_analysis_mode(mode):
+    """ Schaltet zwischen Schnell (SAM2 small) und Genau (SAM2 large) um - gilt ab dem nächsten Wurf """
+    global analysis_mode
+    if mode not in ANALYSIS_MODES:
+        return jsonify({"status": "unbekannter Auswertungsmodus"}), 400
+    analysis_mode = mode
+    mode_cfg = ANALYSIS_MODES[mode]
+    # NEU: Modus "Nur Schnell" hat kein SAM2-Modell
+    if mode_cfg['model'] is None:
+        print(f"\n🔬 AUSWERTUNG: {mode_cfg['label'].upper()} (ohne SAM2, nur Differenzbild)")
+    else:
+        print(f"\n🔬 AUSWERTUNG: {mode_cfg['label'].upper()} (SAM2 {mode_cfg['model']}, "
+              f"Schnellmodus {'an' if mode_cfg['fast_mode'] else 'aus'})")
+    return jsonify({"mode": mode, "label": mode_cfg["label"]})
 
 
 def set_auto_status(text):
@@ -237,13 +307,27 @@ def update_result_board_global(is_correction=False):
     cv2.circle(board, CENTER, 14, (0, 0, 255), -1)
 
     active_lines = []
+    active_cids = []  # NEU: welche Kamera zu welcher Linie gehört (für die Ausreißer-Meldung)
     for line in global_app_state['lines_data']:
         p1, p2 = line['p1'], line['p2']
         if line['active']:
             active_lines.append((p1, p2))
+            active_cids.append(line['cid'])
             cv2.line(board, p1, p2, line['color'], 2)
         else:
             cv2.line(board, p1, p2, (80, 80, 80), 1)
+
+    # --- NEU: AUSREISSER-KAMERA HERAUSFILTERN ---
+    # Passt eine Linie nicht zu den anderen (z.B. weil SAM2 zwei Pfeile erwischt hat), wird sie für
+    # diesen Wurf ignoriert und im Resultat-Bild rot gezeichnet. Der Ein/Aus-Zustand der Kamera bleibt unverändert.
+    if USE_OUTLIER_FILTER and len(active_lines) >= 3:
+        drop_idx = find_outlier_line(active_lines)
+        if drop_idx is not None:
+            p1, p2 = active_lines[drop_idx]
+            cv2.line(board, p1, p2, (0, 0, 255), 2)
+            print(f"⚠️ Kamera {active_cids[drop_idx]} passt nicht zu den anderen Kameras -> fuer diesen Wurf ignoriert")
+            active_lines = active_lines[:drop_idx] + active_lines[drop_idx + 1:]
+            active_cids = active_cids[:drop_idx] + active_cids[drop_idx + 1:]
 
     if len(active_lines) >= 2:
         intersection = get_intersection(active_lines)
@@ -329,12 +413,36 @@ print("Lade SAM 2 Modell...")
 # Schaut ob eine Grafikkarte cuba verfügbar is ansonsten wird gpu Prozessor verwendet
 device = "cuda" if torch.cuda.is_available() else "cpu"
 # Das Ki modell wird in die Hardware auf cuda oder gpu geladen
-sam2_model = build_sam2(MODEL_CFG, CHECKPOINT, device=device)
 # Verpackt das nackte KI-Modell in ein Werkzeug (Predictor).
 # Er übersetzt unsere Kamerabilder für die KI, speichert Berechnungen
 # und erlaubt mit simplen X/Y-Pixeln nach Darts zu suchen.
-predictor = SAM2ImagePredictor(sam2_model)
-print(f"SAM 2 geladen auf {device.upper()}")
+# NEU: Es werden alle Modelle geladen, die die Auswertungsmodi brauchen (small für "Schnell", large für "Genau").
+predictors = {}
+for _size in sorted({m["model"] for m in ANALYSIS_MODES.values() if m["model"] is not None}):  # NEU: "Nur Schnell" braucht kein Modell
+    _name, _cfg = SAM2_MODELS[_size]
+    _path = os.path.join(BASE_DIR, "sam_checkpoints", _name)
+    if os.path.exists(_path):
+        predictors[_size] = SAM2ImagePredictor(build_sam2(_cfg, _path, device=device))
+        print(f"SAM 2 {_size} geladen auf {device.upper()}")
+    else:
+        print(f"⚠️ {_name} nicht gefunden – Modell {_size} ist nicht verfügbar")
+if not predictors:
+    # NEU: Ohne SAM2-Checkpoint läuft das Programm trotzdem - dann nur im Modus "Nur Schnell"
+    print("⚠️ Kein SAM2-Checkpoint im Ordner sam_checkpoints gefunden – es ist nur 'Nur Schnell' möglich")
+    analysis_mode = "diff"
+
+
+def get_predictor(mode):
+    """ Liefert (Predictor, Modellgröße) für einen Auswertungsmodus. Fehlt das Modell, wird ein anderes genommen. """
+    size = ANALYSIS_MODES[mode]["model"]
+    # NEU: "Nur Schnell" (oder gar kein Modell geladen) -> kein SAM2, nur Differenzbild
+    if size is None or not predictors:
+        return None, None
+    if size in predictors:
+        return predictors[size], size
+    fallback = next(iter(predictors))
+    print(f"⚠️ SAM2 {size} nicht geladen – verwende {fallback}")
+    return predictors[fallback], fallback
 
 
 # ---------------- 3. MATHEMATIK & GEOMETRIE ----------------
@@ -484,8 +592,129 @@ def point_line_distance(px, py, x1, y1, x2, y2):
     return abs((y2 - y1) * px - (x2 - x1) * py + x2 * y1 - y2 * x1) / den
 
 
+# NEU: ABSTAND PUNKT-ZU-STRECKE (nicht unendliche Gerade, sondern nur das Stück zwischen P1 und P2).
+# Die Pfeilspitze liegt bei einer richtig erkannten Kamera am Ende ihrer Strecke. Ein Schnittpunkt, der weit
+# außerhalb der Strecken liegt, ist daher unplausibel. Beispiel: P(15, 0), Strecke (0,0)-(10,0) -> 5.0 Pixel
+def point_segment_distance(px, py, x1, y1, x2, y2):
+    dx, dy = x2 - x1, y2 - y1
+    len_sq = dx * dx + dy * dy
+    if len_sq == 0: return float(np.hypot(px - x1, py - y1))
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / len_sq))
+    return float(np.hypot(px - (x1 + t * dx), py - (y1 + t * dy)))
+
+
+# NEU: AUSREISSER-LINIE FINDEN (ab 3 Kameras)
+# 1. Schnittpunkt aller Linien berechnen. Liegen alle Linien nahe daran (<= OUTLIER_MAX_DIST) -> alles in Ordnung.
+# 2. Sonst wird jede Linie einmal weggelassen und der Schnittpunkt der restlichen berechnet. Gewählt wird die
+#    Variante, bei der der Schnittpunkt am besten zu den restlichen Strecken passt (Spitze am Streckenende)
+#    und auf der Scheibe liegt. Die weggelassene Linie ist der Ausreißer.
+# Rückgabe: Index der Ausreißer-Linie oder None
+def find_outlier_line(lines):
+    if len(lines) < 3: return None
+    pt = get_intersection(lines)
+    if pt is None: return None
+    dists = [point_line_distance(pt[0], pt[1], a[0], a[1], b[0], b[1]) for a, b in lines]
+    if max(dists) <= OUTLIER_MAX_DIST: return None
+
+    best = None
+    for k in range(len(lines)):
+        rest = lines[:k] + lines[k + 1:]
+        p = get_intersection(rest)
+        if p is None: continue
+        # Bei 4+ Kameras müssen die restlichen Linien untereinander zusammenpassen
+        rest_dists = [point_line_distance(p[0], p[1], a[0], a[1], b[0], b[1]) for a, b in rest]
+        if max(rest_dists) > OUTLIER_MAX_DIST: continue
+        seg = sum(point_segment_distance(p[0], p[1], a[0], a[1], b[0], b[1]) for a, b in rest)
+        off_board = np.hypot(p[0] - CENTER[0], p[1] - CENTER[1]) > SIZE / 2  # Schnittpunkt außerhalb der Scheibe
+        score = seg + (10000 if off_board else 0)
+        if best is None or score < best[0]:
+            best = (score, k)
+    return best[1] if best else None
+
+
+# ---------------- NEU: GEDÄCHTNIS FÜR ALTE PFEILE ----------------
+def get_present_old_darts(cid, img_ref):
+    """ Liefert die Masken der gemerkten Pfeile dieser Kamera, die im Hintergrundbild noch stecken.
+        Ein Pfeil gilt als "steckt noch", wenn die Grauwerte an seiner Stelle fast gleich geblieben sind.
+        Gezogene Pfeile (dort ist jetzt wieder die Scheibe zu sehen) werden vergessen. """
+    entries = old_dart_memory.get(cid, [])
+    if not entries:
+        return []
+    gray_ref = cv2.cvtColor(img_ref, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    present = []
+    for e in entries:
+        if e['mask'].shape != gray_ref.shape:
+            continue
+        diff = float(np.abs(gray_ref[e['mask']] - e['gray']).mean())
+        if diff <= OLD_DART_MATCH_DIFF:
+            present.append(e)
+    old_dart_memory[cid] = present  # nicht mehr vorhandene Pfeile vergessen
+    return [e['mask'] for e in present]
+
+
+def remember_dart(cid, mask, img_new):
+    """ Merkt sich die Maske des gerade ausgewerteten Pfeils (+ Grauwerte zur späteren Kontrolle) """
+    if not USE_OLD_DART_MEMORY or mask is None or np.count_nonzero(mask) == 0:
+        return
+    gray = cv2.cvtColor(img_new, cv2.COLOR_BGR2GRAY).astype(np.int16)
+    entries = old_dart_memory.setdefault(cid, [])
+    entries.append({'mask': mask.copy(), 'gray': gray[mask]})
+    if len(entries) > OLD_DART_MAX:
+        del entries[0]
+
+
+def old_dart_negative_points(old_masks, thresh):
+    """ Zwei negative Klickpunkte pro altem Pfeil (bei 30 % und 70 % entlang seiner Achse),
+        aber nur dort, wo sich nichts verändert hat (also nicht auf dem neuen Pfeil) """
+    points = []
+    for om in old_masks:
+        c = np.argwhere(om)
+        if len(c) < 20:
+            continue
+        cen = c - c.mean(axis=0)
+        _, vecs = np.linalg.eigh(np.cov(cen.T))
+        proj = cen @ vecs[:, -1]
+        for p in (30, 70):
+            idx = np.argmin(np.abs(proj - np.percentile(proj, p)))
+            y, x = c[idx]
+            if thresh[y, x] == 0:
+                points.append([int(x), int(y)])
+    return points
+
+
+# NEU: ALLE TEILE DES NEUEN PFEILS IM DIFFERENZBILD SAMMELN
+# Ausgangspunkt ist der größte Fleck (meist der Flight). Jeder weitere Fleck, der nahe an dessen Achse liegt
+# (seitlich <= DART_PART_MAX_DIST, entlang der Achse nicht zu weit weg), gehört zum selben Pfeil (Schaft, Spitze).
+# Flecken auf alten Pfeilen werden nicht mitgezählt.
+# Rückgabe: bool-Maske mit allen Differenz-Pixeln des neuen Pfeils
+def collect_dart_diff(labels, stats, num_labels, largest_label, old_mask=None):
+    main = labels == largest_label
+    c = np.argwhere(main)
+    mean_yx = c.mean(axis=0)
+    _, vecs = np.linalg.eigh(np.cov((c - mean_yx).T))
+    axis, normal = vecs[:, -1], vecs[:, 0]
+    proj = (c - mean_yx) @ axis
+    main_len = max(float(proj.max() - proj.min()), 30.0)
+
+    dart = main.copy()
+    for lab in range(1, num_labels):
+        if lab == largest_label or stats[lab, cv2.CC_STAT_AREA] < DART_PART_MIN_AREA:
+            continue
+        part = np.argwhere(labels == lab)
+        rel = part.mean(axis=0) - mean_yx
+        if abs(rel @ normal) <= DART_PART_MAX_DIST and abs(rel @ axis) <= DART_PART_MAX_ALONG * main_len:
+            dart |= labels == lab
+
+    if old_mask is not None:
+        dart_clean = dart & ~old_mask
+        if np.count_nonzero(dart_clean) >= 0.5 * np.count_nonzero(dart):
+            dart = dart_clean
+    return dart
+
+
 # ---------------- 4. BILDVERARBEITUNG & SAM2 ----------------
-def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
+# NEU: use_sam2=False (Modus "Nur Schnell") -> die Achse kommt IMMER aus dem Differenzbild, SAM2 wird nie benutzt
+def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, use_sam2=True):
     """ Führt Differenz, SAM2 und Achsenberechnung aus und erzeugt ein Visualisierungsbild """
     debug_img = img_new.copy()
 
@@ -508,6 +737,28 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
     largest_label = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
     coords_diff = np.argwhere(labels == largest_label)
 
+    # --- NEU: ALTE PFEILE DIESER KAMERA, DIE NOCH IN DER SCHEIBE STECKEN ---
+    old_masks = get_present_old_darts(cid, img_ref) if USE_OLD_DART_MEMORY else []
+    old_mask = None
+    if old_masks:
+        old_mask = np.zeros(img_new.shape[:2], dtype=bool)
+        for om in old_masks:
+            old_mask |= om
+        if OLD_DART_MARGIN > 0:
+            k_old = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * OLD_DART_MARGIN + 1, 2 * OLD_DART_MARGIN + 1))
+            old_mask = cv2.dilate(old_mask.astype(np.uint8), k_old) > 0
+        print(f"Kamera {cid}: {len(old_masks)} alte(r) Pfeil(e) in der Scheibe -> werden ausgeschlossen")
+
+    # --- NEU: GANZER NEUER PFEIL AUS DEM DIFFERENZBILD (Flight + Schaft + Spitze, ohne alte Pfeile) ---
+    dart_diff = collect_dart_diff(labels, stats, num_labels, largest_label, old_mask)
+    if np.count_nonzero(dart_diff) >= 10:
+        n_parts = len(np.unique(labels[dart_diff]))
+        if n_parts > 1:
+            print(f"Kamera {cid}: Pfeil im Differenzbild aus {n_parts} Teilen zusammengesetzt (Flight + Schaft/Spitze)")
+        coords_diff = np.argwhere(dart_diff)
+    else:
+        dart_diff = labels == largest_label
+
     mean_yx = coords_diff.mean(axis=0)
     centered = coords_diff - mean_yx
     cov = np.cov(centered.T)
@@ -518,41 +769,70 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
     # --- NEU: SCHNELLMODUS (ohne SAM2) ---
     # Wenn der größte Differenz-Fleck klar länglich ist, ist das mit hoher Sicherheit der Pfeil.
     # Dann reicht die Hauptachse aus dem Differenzbild -> SAM2 (mehrere Sekunden) wird übersprungen.
-    if USE_FAST_MODE:
+    # NEU: Nur im Auswertungsmodus "Schnell" (use_fast=True). Im Modus "Genau" segmentiert SAM2 large immer.
+    if (USE_FAST_MODE and use_fast) or not use_sam2:
         diff_area = len(coords_diff)
         total_diff = int(np.count_nonzero(thresh))
         ev_diff = np.linalg.eigvalsh(cov)
         elongation = ev_diff[-1] / max(ev_diff[0], 1e-3)
         share = diff_area / max(total_diff, 1)
+        # NEU: Liegt ein großer Teil des Flecks auf einem alten Pfeil (z.B. weil er beim Einschlag gewackelt hat),
+        # ist der Fleck nicht eindeutig -> SAM2 entscheidet
+        old_share = 0.0
+        if old_mask is not None:
+            old_share = np.count_nonzero(old_mask[coords_diff[:, 0], coords_diff[:, 1]]) / max(diff_area, 1)
 
-        if diff_area >= FAST_MIN_AREA and elongation >= FAST_MIN_ELONGATION and share >= FAST_MIN_SHARE:
+        clear_diff = diff_area >= FAST_MIN_AREA and elongation >= FAST_MIN_ELONGATION and share >= FAST_MIN_SHARE \
+                and old_share <= 0.2
+
+        # NEU: Im Modus "Nur Schnell" wird auch ein unklarer Fleck ausgewertet (kein Rückfall auf SAM2)
+        if clear_diff or not use_sam2:
             idx_min, idx_max = np.argmin(projections), np.argmax(projections)
-            y1, x1 = coords_diff[idx_min]
-            y2, x2 = coords_diff[idx_max]
-            x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+            # NEU: Endpunkte AUF der Hauptachse statt Randpixel (am breiten Flight wäre das eine Ecke -> schiefe Linie)
+            p_min = mean_yx + principal_axis * projections[idx_min]
+            p_max = mean_yx + principal_axis * projections[idx_max]
+            y1, x1 = p_min
+            y2, x2 = p_max
+            x1, y1, x2, y2 = int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2))
 
             # Differenz-Fleck türkis einfärben, Achse und Endpunkte einzeichnen
             overlay = debug_img.copy()
-            overlay[labels == largest_label] = (255, 255, 0)
+            overlay[dart_diff] = (255, 255, 0)
             debug_img = cv2.addWeighted(overlay, 0.4, debug_img, 0.6, 0)
             cv2.line(debug_img, (x1, y1), (x2, y2), (0, 255, 255), 2)
             cv2.circle(debug_img, (x1, y1), 5, (255, 0, 255), -1)
             cv2.circle(debug_img, (x2, y2), 5, (255, 0, 255), -1)
-            cv2.putText(debug_img, f"Kam {cid}: Schnellmodus", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
-                        (255, 255, 0), 2)
-
-            print(f"Kamera {cid}: Schnellmodus (Laenglichkeit {elongation:.0f}, Anteil {share:.0%})")
+            # NEU: Unklarer Fleck im Modus "Nur Schnell" wird orange als "unsicher" markiert
+            if clear_diff:
+                cv2.putText(debug_img, f"Kam {cid}: Schnellmodus", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            (255, 255, 0), 2)
+                print(f"Kamera {cid}: Schnellmodus (Laenglichkeit {elongation:.0f}, Anteil {share:.0%})")
+            else:
+                cv2.putText(debug_img, f"Kam {cid}: Nur Schnell (unsicher)", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            (0, 165, 255), 2)
+                print(f"Kamera {cid}: Nur Schnell - Differenz unklar (Laenglichkeit {elongation:.1f}, "
+                      f"Anteil {share:.0%}), Achse trotzdem aus dem Differenzbild")
+            remember_dart(cid, dart_diff, img_new)  # NEU: diesen Pfeil für die nächsten Würfe merken
             pt1_warp = transform_point((x1, y1), H)
             pt2_warp = transform_point((x2, y2), H)
             return (pt1_warp, pt2_warp), debug_img
 
         print(f"Kamera {cid}: Differenz unklar (Laenglichkeit {elongation:.1f}, Anteil {share:.0%}) -> SAM2")
 
+    # NEU: Positive Klickpunkte nur auf Differenz-Pixeln setzen, die NICHT auf einem alten Pfeil liegen
+    coords_pos, projections_pos = coords_diff, projections
+    if old_mask is not None:
+        keep = ~old_mask[coords_diff[:, 0], coords_diff[:, 1]]
+        if np.count_nonzero(keep) >= 10:
+            coords_pos, projections_pos = coords_diff[keep], projections[keep]
+
+    # NEU: 4 Klickpunkte über den GANZEN Pfeil verteilt (von der Spitze bis zum Flight),
+    # damit SAM2 nicht nur den Flight segmentiert
     positive_points = []
-    for p in (20, 50, 80):
-        target = np.percentile(projections, p)
-        idx = np.argmin(np.abs(projections - target))
-        y, x = coords_diff[idx]
+    for p in (8, 35, 65, 92):
+        target = np.percentile(projections_pos, p)
+        idx = np.argmin(np.abs(projections_pos - target))
+        y, x = coords_pos[idx]
         positive_points.append([int(x), int(y)])
 
     h, w = img_new.shape[:2]
@@ -563,7 +843,13 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
         [7 * w // 8, 7 * h // 8]
     ]
     input_point = np.array(positive_points + negative_points)
-    input_label = np.array([1, 1, 1, 0, 0, 0, 0])
+    input_label = np.array([1] * len(positive_points) + [0] * len(negative_points))
+
+    # NEU: Negative Klickpunkte auf die alten Pfeile -> SAM2 soll sie NICHT mit in die Maske nehmen
+    old_neg_points = old_dart_negative_points(old_masks, thresh) if old_masks else []
+    if old_neg_points:
+        input_point = np.vstack([input_point, np.array(old_neg_points)])
+        input_label = np.concatenate([input_label, np.zeros(len(old_neg_points), dtype=int)])
 
     predictor.set_image(cv2.cvtColor(img_new, cv2.COLOR_BGR2RGB))
     masks, scores, _ = predictor.predict(point_coords=input_point, point_labels=input_label, multimask_output=True)
@@ -576,6 +862,12 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
         ev = np.linalg.eigvalsh(np.cov((c - c.mean(0)).T))
         elong = ev[-1] / max(ev[0], 1e-3)
         val = float(s) + 0.05 * np.log1p(elong)
+        # NEU: Masken bestrafen, die einen alten Pfeil enthalten (Anteil der Maske, der auf alten Pfeilen liegt)
+        if old_mask is not None:
+            val -= OLD_DART_WEIGHT * (np.count_nonzero(mm.astype(bool) & old_mask) / len(c))
+        # NEU: Masken bevorzugen, die alle Klickpunkte enthalten (eine reine Flight-Maske verfehlt Schaft und Spitze)
+        covered = sum(1 for px, py in positive_points if mm[py, px]) / len(positive_points)
+        val += POINT_COVER_WEIGHT * covered
 
         if val > best_val:
             best_val, best_idx = val, i
@@ -588,9 +880,42 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
     mask = masks[best_idx].astype(bool)
     if mask.ndim == 3: mask = mask[0]
 
+    # --- NEU: FLÄCHE DER ALTEN PFEILE AUS DER MASKE ENTFERNEN ---
+    # Nur die Pixel alter Pfeile werden entfernt - der neue Pfeil bleibt komplett (auch Schaft und Spitze).
+    # Übrig gebliebene kleine Splitter (< 20 % des größten Stücks) werden verworfen.
+    if old_mask is not None:
+        mask_new = mask & ~old_mask
+        n_cc, labels_cc, stats_cc, _ = cv2.connectedComponentsWithStats(mask_new.astype(np.uint8), 8)
+        if n_cc >= 2:
+            areas = stats_cc[1:, cv2.CC_STAT_AREA]
+            keep_labels = [1 + j for j, a in enumerate(areas) if a >= 0.2 * areas.max()]
+            mask_new = np.isin(labels_cc, keep_labels)
+        removed = np.count_nonzero(mask) - np.count_nonzero(mask_new)
+        if np.count_nonzero(mask_new) >= max(50, 0.3 * np.count_nonzero(mask)):
+            if removed > 0:
+                print(f"Kamera {cid}: {removed} Pixel von alten Pfeilen aus der Maske entfernt")
+            mask = mask_new
+        else:
+            print(f"Kamera {cid}: Maske liegt fast nur auf alten Pfeilen -> unveraenderte SAM2-Maske wird verwendet")
+
+    # --- NEU: SCHAFT UND SPITZE AUS DEM DIFFERENZBILD ERGÄNZEN ---
+    # Die veränderten Pixel des neuen Pfeils sind sicher echt. Fehlen sie in der SAM2-Maske (z.B. nur Flight
+    # segmentiert), werden sie hinzugefügt -> die Achse reicht immer bis zur Spitze.
+    added = np.count_nonzero(dart_diff & ~mask)
+    if added > 0:
+        if added > 0.05 * max(np.count_nonzero(mask), 1):
+            print(f"Kamera {cid}: {added} Pixel aus dem Differenzbild ergaenzt (Schaft/Spitze fehlten in der SAM2-Maske)")
+        mask = mask | dart_diff
+
     coords_mask = np.argwhere(mask)
     if len(coords_mask) == 0:
         return None, debug_img
+
+    # NEU: Alte Pfeile zur Kontrolle rot einfärben (werden ausgeschlossen)
+    if old_mask is not None:
+        overlay_old = debug_img.copy()
+        overlay_old[old_mask] = (0, 0, 255)
+        debug_img = cv2.addWeighted(overlay_old, 0.35, debug_img, 0.65, 0)
 
     # --- SAM2 MASKE VISUALISIEREN ---
     overlay = debug_img.copy()
@@ -622,14 +947,19 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0):
 
     projs = centered @ axis
     idx_min, idx_max = np.argmin(projs), np.argmax(projs)
-    y1, x1 = coords_mask[idx_min]
-    y2, x2 = coords_mask[idx_max]
+    # NEU: Endpunkte AUF der Hauptachse statt Randpixel (am breiten Flight wäre das eine Ecke -> schiefe Linie)
+    p_min = mean_yx + axis * projs[idx_min]
+    p_max = mean_yx + axis * projs[idx_max]
+    y1, x1 = int(round(p_min[0])), int(round(p_min[1]))
+    y2, x2 = int(round(p_max[0])), int(round(p_max[1]))
 
     cv2.line(debug_img, (x1, y1), (x2, y2), (0, 255, 255), 2)
     cv2.circle(debug_img, (x1, y1), 5, (255, 0, 255), -1)
     cv2.circle(debug_img, (x2, y2), 5, (255, 0, 255), -1)
 
     cv2.putText(debug_img, f"Kam {cid}: Pfeil erkannt", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+
+    remember_dart(cid, mask, img_new)  # NEU: diesen Pfeil für die nächsten Würfe merken
 
     pt1_warp = transform_point((x1, y1), H)
     pt2_warp = transform_point((x2, y2), H)
@@ -743,6 +1073,7 @@ def main():
 
         global_app_state['lines_data'] = []
         global_app_state['board_img'] = np.zeros((SIZE, SIZE, 3), dtype=np.uint8)
+        old_dart_memory.clear()  # NEU: Nach neuer Kalibrierung passen alte Pfeil-Masken nicht mehr
 
         backgrounds = {}
         base_colors = [(255, 0, 0), (0, 255, 0), (255, 255, 0)]
@@ -921,11 +1252,20 @@ def main():
                 c_idx = 0
                 t_total = time.perf_counter()  # NEU: Zeitmessung für den ganzen Wurf
 
+                # NEU: Auswertungsmodus für diesen Wurf festhalten (Umschalten wirkt ab dem nächsten Wurf)
+                mode_now = analysis_mode
+                predictor, model_size = get_predictor(mode_now)
+                use_fast = ANALYSIS_MODES[mode_now]["fast_mode"]
+                use_sam2 = predictor is not None  # NEU: False im Modus "Nur Schnell"
+                print(f"Auswertung: {ANALYSIS_MODES[mode_now]['label']} "
+                      f"({'SAM2 ' + model_size if use_sam2 else 'ohne SAM2'})")
+
                 for cid in frames:
                     if cid in matrices and cid in backgrounds:
                         t_cam = time.perf_counter()  # NEU: Zeitmessung pro Kamera
                         line_pts, debug_img = process_camera_dart(
-                            backgrounds[cid], frames[cid], matrices[cid], predictor, cid=cid
+                            backgrounds[cid], frames[cid], matrices[cid], predictor, cid=cid, use_fast=use_fast,
+                            use_sam2=use_sam2
                         )
                         print(f"⏱️ Kamera {cid}: {time.perf_counter() - t_cam:.2f} s")
                         if line_pts:
@@ -943,9 +1283,10 @@ def main():
                         debug_frames.append(cv2.resize(debug_img, (400, 300)))
                     c_idx += 1
 
-                print(f"⏱️ Auswertung gesamt: {time.perf_counter() - t_total:.2f} s (SAM2-Modell: {SAM2_MODEL_SIZE})")
+                print(f"⏱️ Auswertung gesamt: {time.perf_counter() - t_total:.2f} s "
+                      f"(Modus: {ANALYSIS_MODES[mode_now]['label']}, SAM2-Modell: {model_size or 'keins'})")
 
-                # NEU: Das ist ein echter Wurf -> Kein Korrektur-Flag   
+                # NEU: Das ist ein echter Wurf -> Kein Korrektur-Flag
                 update_result_board_global(is_correction=False)
 
                 # NEU: Im Automatik-Modus wieder auf den nächsten Pfeil warten
