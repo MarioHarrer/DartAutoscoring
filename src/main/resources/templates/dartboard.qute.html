@@ -78,15 +78,6 @@
             transition: background-color 0.2s ease;
         }
 
-        .modeConfig{
-            margin-top: 1rem;
-        }
-
-        .modeConfig label{
-            display: inline-block;
-            margin-right: 1rem;
-        }
-
         ul{
             list-style: none;
             padding: 0;
@@ -122,29 +113,6 @@
             text-align: center;
             margin: 0.25rem 0;
         }
-        .player-selection-container {
-            position: relative;
-            margin-bottom: 1rem;
-        }
-
-        .select-wrapper {
-            position: relative;
-        }
-
-        .delete-btn {
-            margin-top: 0.5rem;
-            background-color: #dc3545;
-        }
-
-        .delete-btn:hover {
-            background-color: #c82333;
-        }
-
-        option {
-            padding: 8px;
-            position: relative;
-        }
-
         button:disabled {
             background-color: #cccccc;
             color: #666666;
@@ -155,27 +123,6 @@
         button:disabled:hover {
             background-color: #cccccc;
         }
-
-        .setting-container{
-            display: flex;
-            gap: 2rem;
-            margin-top: 1rem;
-        }
-        .left{
-            flex: 1;
-        }
-
-        .right{
-            flex: 1;
-        }
-        .mode-setting {
-            margin-bottom: 1.5rem;
-        }
-
-        .mode-setting h4 {
-            margin-bottom: 0.5rem;
-        }
-
 
         .end-match-form {
             background: transparent;
@@ -249,31 +196,6 @@
         .end-match-form {
             margin: 0;
         }
-
-        .team-mode{
-            margin: 1rem 0;
-            padding: 1rem;
-            background-color: #f8f9fa;
-            border-radius: 4px;
-        }
-
-        .team-assigments{
-            display: flex;
-            gap: 2rem;
-            margin: 1rem 0;
-        }
-
-        .team1, .team2{
-            flex: 1;
-            padding: 1rem;
-            background-color: #f8f9fa;
-            border-radius: 4px;
-        }
-
-         .team-player{
-             width: 100%;
-             margin: 0.5rem 0
-         }
 
         .camera-button {
             background-color: #28a745;
@@ -482,10 +404,6 @@
 
 
         @media (max-width: 600px){
-            .modeConfig label{
-                display: block;
-                margin-bottom: 0.5rem;
-            }
             button{
                 font-size: 1.2rem;
             }
@@ -499,137 +417,124 @@
                 padding: 0.8rem;
                 margin: 1rem 1rem;
             }
-            .setting-container{
-                flex-direction: column;
-                gap: 1rem;
-            }
 
 
         }
 
     </style>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    {#if !match??}
+        <link rel="stylesheet" href="setup.css">
+    {/if}
 
 </head>
 <body class="{#if match??}in-match{/if}">
 
+{#if match??}
 <h1>Dartboard</h1>
+{/if}
 
 {#if !match??}
     <script src="setup.js" defer></script>
-    <script src="teamModus.js" defer></script>
-    <h2>Neuen Spieler hinzufügen</h2>
-    <form action="/dartboard/player" method="post">
-        <label>Spielername:</label>
-        <input type="text" id="nameInput" name="name" required>
-        <button type="submit" id="hinzufuegen">Hinzufügen</button>
-    </form>
+    <div class="setup">
+        <h1 class="setup-title">BullseyeBlick</h1>
 
-    <h2>Match konfigurieren</h2>
-    <form action="/dartboard/match" method="post">
-        <div class="player-selection-container">
-            <label>Spieler auswählen (1–4):</label>
-            <div class="select-wrapper">
-                <select name="players" multiple size="4" required>
+        <div class="setup-grid">
+            <!-- 1: Spieler anlegen und auswählen -->
+            <section class="setup-card">
+                <h2><span class="step">1</span>Spieler</h2>
+                <p class="hint">Anklicken zum Auswählen – die Zahl ist die Wurfreihenfolge (max. 4)</p>
+                <form class="add-player" id="addPlayerForm" action="/dartboard/player" method="post">
+                    <input type="text" id="nameInput" name="name" placeholder="Name eingeben …" autocomplete="off" required>
+                    <button type="submit" class="btn" id="hinzufuegen">Hinzufügen</button>
+                </form>
+                <ul class="player-list" id="playerList">
                     {#for player in players}
-                        <option value="{player.id}">
-                            {player.name}
-                        </option>
+                        <li class="player-item" data-id="{player.id}" data-name="{player.name}" tabindex="0">
+                            <span class="avatar"></span>
+                            <span class="pname">{player.name}</span>
+                            <span class="order"></span>
+                            <button type="button" class="del" title="Spieler löschen">×</button>
+                        </li>
                     {/for}
-                </select>
-            </div>
-            <button type="button" id="deleteAllPlayers" class="delete-btn">Alle Spieler löschen</button>
-            <button type="button" id="deletePlayer" class="delete-btn">Ausgewählte Spieler löschen</button>
+                </ul>
+                <p class="empty" id="emptyHint">Noch keine Spieler – oben einen Namen eingeben.</p>
+                <div class="list-foot">
+                    <span id="selCount"></span>
+                    <button type="button" class="link-danger" id="deleteAllPlayers">Alle löschen</button>
+                </div>
+            </section>
+
+            <!-- 2: Match konfigurieren -->
+            <form class="setup-card match-form" id="matchForm" action="/dartboard/match" method="post">
+                <h2><span class="step">2</span>Match</h2>
+                <p class="hint">Spielmodus und Regeln</p>
+
+                <div class="modes">
+                    <button type="button" class="mode sel" data-mode="MODE_501"><b>501</b><span>Von 501 auf 0 runterspielen</span></button>
+                    <button type="button" class="mode" data-mode="MODE_AROUND_THE_CLOCK"><b>Around the Clock</b><span>1 bis 20, dann Bull</span></button>
+                </div>
+
+                <div class="row only501">
+                    <span class="row-label">Team-Modus</span>
+                    <div>
+                        <div class="team-line">
+                            <button type="button" class="switch" id="teamSwitch" role="switch" aria-checked="false" aria-label="Team-Modus"></button>
+                            <span class="hint">2 gegen 2 – Spieler 1+2 gegen 3+4</span>
+                        </div>
+                        <div class="teams" id="teams">
+                            <div class="team-box red"><b>Team 1</b><span id="team1Names">–</span></div>
+                            <div class="team-box green"><b>Team 2</b><span id="team2Names">–</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="row only501">
+                    <span class="row-label">Start</span>
+                    <div class="seg" data-field="startMode">
+                        <button type="button" data-value="STRAIGHT_IN" class="on">Straight In</button>
+                        <button type="button" data-value="DOUBLE_IN">Double In</button>
+                        <button type="button" data-value="MASTER_IN">Master In</button>
+                    </div>
+                </div>
+                <div class="row only501">
+                    <span class="row-label">Ende</span>
+                    <div class="seg" data-field="endMode">
+                        <button type="button" data-value="STRAIGHT_OUT">Straight Out</button>
+                        <button type="button" data-value="DOUBLE_OUT" class="on">Double Out</button>
+                        <button type="button" data-value="MASTER_OUT">Master Out</button>
+                    </div>
+                </div>
+                <div class="row">
+                    <span class="row-label">Legs</span>
+                    <div class="legs-row">
+                        <div class="seg" data-field="gameType">
+                            <button type="button" data-value="BEST_OF">Best of</button>
+                            <button type="button" data-value="FIRST_TO" class="on">First to</button>
+                        </div>
+                        <div class="stepper">
+                            <button type="button" id="legsMinus" aria-label="Weniger Legs">−</button>
+                            <output id="legsValue">3</output>
+                            <button type="button" id="legsPlus" aria-label="Mehr Legs">+</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Werte, die ans Backend gehen (werden von setup.js gesetzt) -->
+                <input type="hidden" name="modeType" value="MODE_501">
+                <input type="hidden" name="startMode" value="STRAIGHT_IN">
+                <input type="hidden" name="endMode" value="DOUBLE_OUT">
+                <input type="hidden" name="gameType" value="FIRST_TO">
+                <input type="hidden" name="rounds" value="3">
+                <input type="hidden" name="teamMode" value="false">
+                <div id="playerInputs"></div>
+
+                <div class="summary">
+                    <div class="summary-text" id="summary"></div>
+                    <button type="submit" class="btn start" id="startMatchButton">Match starten ▸</button>
+                </div>
+            </form>
         </div>
-
-
-        <label>Modus:</label>
-                <select name="modeType" id="modeSelect" required>
-                    <option value="MODE_501">501</option>
-                    <option value="MODE_AROUND_THE_CLOCK">Around the Clock</option>
-                </select>
-        <button type="button" id="configureButton">Modus konfigurieren</button>
-
-        <div id="modeConfigOptions" style="display: none;">
-            <div id="mode501Config" class="modeConfig">
-                <h3>501 Einstellungen</h3>
-                <div class ="team-mode">
-                    <label>
-                        <input type="checkbox" id="teamModeCheckbox" name="teamMode" value="true"> Team-Modus (4 Spieler)
-                    </label>
-                </div>
-
-                <div id="teamSettings" style="display: none;">
-                    <h4>Team Zuordnung</h4>
-                    <div class="team-assigments">
-                        <div class="team1">
-                            <h5>Team 1</h5>
-                            <select name="team1Players" class="team-player" multiple size="2">
-                                {#for player in players}
-                                    <option value="{player.id}">
-                                        {player.name}
-                                    </option>
-                                {/for}
-                            </select>
-                        </div>
-                        <div class="team2">
-                            <h5>Team 2</h5>
-                            <select name="team2Players" class="team-player" multiple size="2">
-                                {#for player in players}
-                                    <option value="{player.id}">
-                                        {player.name}
-                                    </option>
-                                {/for}
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="setting-container">
-                    <div class="left">
-                        <div class="mode-setting">
-                            <h4>Startmodus</h4>
-                            <select name="startMode" required>
-                                <option value="STRAIGHT_IN">Straight In</option>
-                                <option value="DOUBLE_IN">Double In</option>
-                                <option value="MASTER_IN">Master In</option>
-                            </select>
-                        </div>
-                        <div class="mode-setting">
-                            <h4>Beendungsmodus</h4>
-                            <select name="endMode" required>
-                                <option value="STRAIGHT_OUT">Straight Out</option>
-                                <option value="DOUBLE_OUT">Double Out</option>
-                                <option value="MASTER_OUT">Master Out</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="right">
-                        <div class ="mode-setting">
-                            <h4>Spielmodus</h4>
-                            <select name ="gameType" required>
-                                <option value ="BEST_OF">Best of</option>
-                                <option value ="FIRST_TO">First to</option>
-                            </select>
-                        </div>
-
-                    </div>
-                </div>
-            </div>
-
-            <div id="clockConfig" class="modeConfig" style="display: none;">
-                <h3>Around the Clock Einstellungen</h3>
-
-            </div>
-            <div class ="mode-setting">
-                <h4>Anzahl Runden</h4>
-                <input type ="text" name="rounds" min="1" required>
-            </div>
-
-            <button type="submit" id="startMatchButton">Match starten</button>
-        </div>
-    </form>
-
+    </div>
 {/if}
 
 

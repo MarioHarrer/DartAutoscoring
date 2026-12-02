@@ -1,0 +1,745 @@
+/* ===== Startseite (Spieler anlegen + Match konfigurieren) =====
+   Alles ist unter .setup gekapselt, damit die allgemeinen Regeln aus dem Template
+   (z.B. button { width: 100% }) hier nicht greifen und die Spielansicht unverändert bleibt. */
+
+body:not(.in-match) {
+    background: #f2f3f5;
+    justify-content: flex-start;
+}
+
+.setup {
+    --ink: #111;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --accent: #16a34a;
+    --accent-dark: #15803d;
+    --accent-soft: #dcfce7;
+    --danger: #dc2626;
+    width: 100%;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 1rem 0 3rem;
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+}
+
+.setup .setup-title {
+    font-size: clamp(2.4rem, 6vw, 3.6rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    text-align: center;
+    margin: 0.5rem 0 1.5rem;
+}
+
+.setup .setup-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.setup .setup-card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+    margin: 0;
+    max-width: none;
+}
+
+.setup h2 {
+    margin: 0 0 4px;
+    font-size: 17px;
+    text-align: left;
+}
+
+.setup .hint {
+    margin: 0 0 16px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: left;
+}
+
+.setup .step {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: #fff;
+    font-size: 12px;
+    margin-right: 8px;
+    vertical-align: 1px;
+}
+
+/* Buttons: allgemeine Template-Regeln zurücksetzen */
+.setup button {
+    width: auto;
+    margin: 0;
+    font-size: 15px;
+    font-family: inherit;
+}
+
+.setup .btn {
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 16px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--ink);
+    color: #fff;
+}
+
+.setup .btn:hover {
+    background: #333;
+}
+
+/* Spieler hinzufügen */
+.setup .add-player {
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    max-width: none;
+}
+
+.setup .add-player input {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 11px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 15px;
+}
+
+.setup .add-player input:focus {
+    outline: 2px solid var(--accent);
+    border-color: transparent;
+}
+
+/* Spielerliste */
+.setup .player-list {
+    list-style: none;
+    margin: 16px 0 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+    max-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.setup .player-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    padding: 10px 12px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+    user-select: none;
+    text-align: left;
+    font-size: 16px;
+}
+
+.setup .player-item:hover {
+    border-color: #cbd5e1;
+}
+
+.setup .player-item:focus-visible {
+    outline: 2px solid var(--accent);
+}
+
+.setup .player-item.sel {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.setup .avatar {
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    color: #fff;
+    font-size: 14px;
+}
+
+.setup .pname {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.setup .order {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 2px solid #cbd5e1;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: transparent;
+}
+
+.setup .player-item.sel .order {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+}
+
+.setup .del {
+    border: 0;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 20px;
+    line-height: 1;
+    padding: 0 4px;
+    opacity: 0.35;
+}
+
+.setup .player-item:hover .del,
+.setup .del:focus-visible {
+    opacity: 1;
+}
+
+.setup .del:hover {
+    color: var(--danger);
+    background: none;
+}
+
+.setup .empty {
+    color: var(--muted);
+    font-size: 14px;
+    padding: 8px 0;
+    text-align: left;
+}
+
+.setup .list-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.setup .link-danger {
+    border: 0;
+    background: none;
+    color: var(--danger);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 6px 8px;
+}
+
+.setup .link-danger:hover {
+    background: #fef2f2;
+    border-radius: 8px;
+}
+
+/* Match-Formular */
+.setup .match-form {
+    max-width: none;
+}
+
+.setup .modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.setup .mode {
+    border: 2px solid var(--line);
+    border-radius: 12px;
+    padding: 14px;
+    cursor: pointer;
+    text-align: left;
+    background: #fff;
+    color: var(--ink);
+}
+
+.setup .mode:hover {
+    background: #fafafa;
+}
+
+.setup .mode b {
+    display: block;
+    font-size: 20px;
+}
+
+.setup .mode span {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.setup .mode.sel {
+    border-color: var(--ink);
+    box-shadow: 0 0 0 3px #11111114;
+}
+
+.setup .row {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+}
+
+.setup .row-label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.setup .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    background: #f3f4f6;
+    border-radius: 10px;
+    padding: 3px;
+}
+
+.setup .seg button {
+    border: 0;
+    background: transparent;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+    color: #374151;
+}
+
+.setup .seg button:hover {
+    background: #e5e7eb;
+}
+
+.setup .seg button.on {
+    background: #fff;
+    color: var(--ink);
+    font-weight: 700;
+    box-shadow: 0 1px 3px #0002;
+}
+
+.setup .legs-row {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.setup .stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.setup .stepper button {
+    border: 0;
+    background: #f9fafb;
+    color: var(--ink);
+    width: 38px;
+    height: 38px;
+    font-size: 18px;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    cursor: pointer;
+}
+
+.setup .stepper button:hover {
+    background: #e5e7eb;
+}
+
+.setup .stepper output {
+    width: 44px;
+    text-align: center;
+    font-weight: 700;
+}
+
+.setup .team-line {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.setup .team-line .hint {
+    margin: 0;
+}
+
+.setup .switch {
+    position: relative;
+    width: 44px;
+    height: 24px;
+    flex-shrink: 0;
+    padding: 0;
+    background: #d1d5db;
+    border-radius: 99px;
+    cursor: pointer;
+    border: 0;
+}
+
+.setup .switch:hover {
+    background: #c4c8ce;
+}
+
+.setup .switch::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    transition: left 0.15s;
+}
+
+.setup .switch.on {
+    background: var(--accent);
+}
+
+.setup .switch.on::after {
+    left: 23px;
+}
+
+.setup .switch:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.setup .teams {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.setup .teams.show {
+    display: grid;
+}
+
+.setup .team-box {
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 14px;
+}
+
+.setup .team-box.red {
+    background: #fee2e2;
+}
+
+.setup .team-box.green {
+    background: #dcfce7;
+}
+
+.setup .team-box b {
+    display: block;
+    margin-bottom: 4px;
+}
+
+/* Around the Clock: keine In/Out-Regeln und kein Team-Modus */
+.setup .match-form.atc .only501 {
+    display: none;
+}
+
+/* Zusammenfassung + Start */
+.setup .summary {
+    margin-top: 18px;
+    background: var(--ink);
+    color: #fff;
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.setup .summary-text {
+    flex: 1;
+    font-size: 14px;
+    color: #d1d5db;
+}
+
+.setup .summary-text b {
+    color: #fff;
+}
+
+.setup .start {
+    background: var(--accent);
+    font-size: 16px;
+    padding: 12px 22px;
+    white-space: nowrap;
+}
+
+.setup .start:hover {
+    background: var(--accent-dark);
+}
+
+.setup .start:disabled,
+.setup .start:disabled:hover {
+    background: #4b5563;
+    color: #d1d5db;
+    opacity: 1;
+}
+
+/* Desktop / Laptop: die zwei Karten füllen den ganzen Bildschirm (Breite und Höhe).
+   Zusammenfassung + "Match starten" bzw. die Auswahl-Zeile sitzen unten in der Karte. */
+@media (min-width: 821px) {
+    .setup {
+        max-width: none;
+        padding-bottom: 0;
+        min-height: calc(100vh - 2rem);
+        display: flex;
+        flex-direction: column;
+    }
+
+    .setup .setup-grid {
+        flex: 1;
+        align-items: stretch;
+    }
+
+    .setup .setup-card {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .setup .player-list {
+        overflow-y: auto;
+    }
+
+    .setup .list-foot {
+        margin-top: auto;
+        padding-top: 12px;
+    }
+
+    .setup .summary {
+        margin-top: auto;
+    }
+
+    /* Etwas Luft zwischen Regeln und Zusammenfassung, auch wenn die Karte genau passt
+       (#playerInputs ist ein leerer Container für die versteckten Felder direkt davor) */
+    .setup #playerInputs {
+        min-height: 18px;
+    }
+}
+
+/* Große Bildschirme (Monitor): alles größer, damit die Seite nicht verloren wirkt.
+   Nur wenn auch genug Höhe da ist – auf niedrigen Laptops (z.B. 1366x768) bleibt die normale Größe ohne Scrollen. */
+@media (min-width: 1200px) and (min-height: 850px) {
+    .setup {
+        padding: 0.5rem 0 0;
+    }
+
+    .setup .setup-title {
+        font-size: clamp(3.6rem, 5vw, 5rem);
+        margin: 0.25rem 0 1.25rem;
+    }
+
+    .setup .setup-grid {
+        gap: 28px;
+    }
+
+    .setup .setup-card {
+        padding: 32px;
+        border-radius: 18px;
+    }
+
+    .setup h2 {
+        font-size: 24px;
+    }
+
+    .setup .hint {
+        font-size: 16px;
+        margin-bottom: 22px;
+    }
+
+    .setup .step {
+        width: 30px;
+        height: 30px;
+        font-size: 15px;
+        margin-right: 10px;
+        vertical-align: 2px;
+    }
+
+    .setup .add-player {
+        gap: 12px;
+    }
+
+    .setup .add-player input {
+        padding: 15px 16px;
+        font-size: 18px;
+        border-radius: 12px;
+    }
+
+    .setup .btn {
+        padding: 15px 22px;
+        font-size: 18px;
+        border-radius: 12px;
+    }
+
+    .setup .player-list {
+        gap: 10px;
+        margin-top: 22px;
+    }
+
+    .setup .player-item {
+        padding: 14px 18px;
+        font-size: 20px;
+        gap: 16px;
+        border-radius: 12px;
+    }
+
+    .setup .avatar {
+        width: 46px;
+        height: 46px;
+        font-size: 19px;
+    }
+
+    .setup .order {
+        width: 32px;
+        height: 32px;
+        font-size: 15px;
+    }
+
+    .setup .del {
+        font-size: 26px;
+    }
+
+    .setup .empty,
+    .setup .list-foot,
+    .setup .link-danger {
+        font-size: 16px;
+    }
+
+    .setup .modes {
+        gap: 14px;
+        margin-bottom: 24px;
+    }
+
+    .setup .mode {
+        padding: 22px;
+        border-radius: 14px;
+    }
+
+    .setup .mode b {
+        font-size: 30px;
+    }
+
+    .setup .mode span {
+        font-size: 16px;
+    }
+
+    .setup .row {
+        grid-template-columns: 190px minmax(0, 1fr);
+        padding: 13px 0;
+    }
+
+    .setup .row-label {
+        font-size: 18px;
+    }
+
+    .setup .seg {
+        padding: 4px;
+        border-radius: 12px;
+    }
+
+    .setup .seg button {
+        padding: 12px 20px;
+        font-size: 17px;
+        border-radius: 10px;
+    }
+
+    .setup .stepper {
+        border-radius: 12px;
+    }
+
+    .setup .stepper button {
+        width: 50px;
+        height: 50px;
+        font-size: 24px;
+    }
+
+    .setup .stepper output {
+        width: 60px;
+        font-size: 20px;
+    }
+
+    .setup .switch {
+        width: 56px;
+        height: 30px;
+    }
+
+    .setup .switch::after {
+        width: 24px;
+        height: 24px;
+    }
+
+    .setup .switch.on::after {
+        left: 29px;
+    }
+
+    .setup .team-box {
+        font-size: 17px;
+        padding: 14px;
+    }
+
+    .setup .summary {
+        padding: 20px 22px;
+        border-radius: 14px;
+    }
+
+    .setup .summary-text {
+        font-size: 17px;
+    }
+
+    .setup .start {
+        font-size: 20px;
+        padding: 16px 30px;
+    }
+}
+
+@media (max-width: 820px) {
+    .setup .setup-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .setup .row {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+    }
+
+    .setup .summary {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+
+@media (max-width: 480px) {
+    .setup .modes {
+        grid-template-columns: 1fr;
+    }
+
+    .setup .setup-card {
+        padding: 16px;
+    }
+}
