@@ -2,13 +2,14 @@
 # Dazu update_result_board_global(), das das Resultat-Board zeichnet und den Score ans Backend schickt.
 import cv2
 import numpy as np
-from flask import Flask, jsonify, Response, render_template
+from flask import Flask, jsonify, Response, render_template, request
 
 import analysis_modes
 import state
 from backend_client import send_score_to_backend
 from config import SIZE, CENTER, USE_OUTLIER_FILTER, DASHBOARD_PORT
 from geometry import get_score, get_intersection, find_outlier_line
+from testdata import save_last_throw
 
 # FLASK WEBSERVER & STATE FÜR BACKEND-KOMMUNIKATION
 app = Flask(__name__)
@@ -126,6 +127,18 @@ def clear_lines():
 
 
 # Zeichnet das Board global neu, wenn Kameras über das Web-Dashboard umgeschaltet werden
+# Speichert den letzten Wurf mit dem echten Ergebnis als Testaufnahme
+@app.route('/api/testdata/save', methods=['POST'])
+def save_testdata():
+    truth = (request.get_json(silent=True) or {}).get("truth", "").strip()
+    if not truth:
+        return jsonify({"status": "Bitte echtes Ergebnis eingeben"}), 400
+    folder = save_last_throw(truth)
+    if folder is None:
+        return jsonify({"status": "Noch kein Wurf ausgewertet"}), 400
+    return jsonify({"status": f"Gespeichert ({truth.upper()})"})
+
+
 def update_result_board_global(is_correction=False):
     board = np.zeros((SIZE, SIZE, 3), dtype=np.uint8)
     cv2.circle(board, CENTER, 345, (50, 50, 50), -1)

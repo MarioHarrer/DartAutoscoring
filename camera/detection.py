@@ -8,6 +8,9 @@ from config import (
     USE_FAST_MODE, FAST_MIN_ELONGATION, FAST_MIN_AREA, FAST_MIN_SHARE,
     USE_OLD_DART_MEMORY, OLD_DART_MAX, OLD_DART_MATCH_DIFF, OLD_DART_WEIGHT, OLD_DART_MARGIN,
     DART_PART_MIN_AREA, DART_PART_MAX_DIST, DART_PART_MAX_ALONG, POINT_COVER_WEIGHT,
+    USE_SHAFT_LINE, FLIGHT_MIN_HALF_WIDTH, SHAFT_HOUGH_THRESHOLD, SHAFT_MIN_LENGTH, SHAFT_MAX_GAP,
+    SHAFT_INLIER_DIST, SHAFT_MIN_INLIERS, SHAFT_MAX_FLIGHT_DIST,
+    SHAFT_MAX_LEN_FACTOR, USE_DIFF_HYSTERESIS, DIFF_LOW_THRESHOLD,
 )
 from geometry import transform_point
 
@@ -92,9 +95,135 @@ def collect_dart_diff(labels, stats, num_labels, largest_label, old_mask=None):
     return dart
 
 
+# HYSTERESE FÜR DAS DIFFERENZBILD (nur Modus "Nur Schnell")
+# Stark veränderte Pixel (thresh) sind sicher Pfeil. Schwach veränderte Pixel (ab DIFF_LOW_THRESHOLD) zählen nur,
+# wenn sie mit einem stark veränderten Pixel zusammenhängen. So schließen sich Lücken im dünnen Schaft.
+def hysteresis_mask(gray_diff, thresh):
+    weak = (gray_diff >= DIFF_LOW_THRESHOLD).astype(np.uint8)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    weak = cv2.morphologyEx(weak, cv2.MORPH_OPEN, kernel)
+    n, lab = cv2.connectedComponents(weak | (thresh > 0).astype(np.uint8), connectivity=8)
+    strong_labels = np.unique(lab[thresh > 0])
+    strong_labels = strong_labels[strong_labels > 0]
+    return np.isin(lab, strong_labels)
+
+
+# SCHAFT-LINIE AUS DEM DIFFERENZBILD (nur Modus "Nur Schnell")
+# 1. Distanztransformation: dicke Pixel = Flight, der Rest = Schaft und Spitze
+# 2. Hough schlägt auf dem Schaft mögliche Richtungen vor, auch über Lücken hinweg
+# 3. Für jede Richtung wird der Schaft vom Flight aus verfolgt (trace_shaft);
+#    beste Richtung = längster zusammenhängender Schaft, der direkt am Flight anfängt
+# 4. fitLine legt die Gerade genau durch diese Schaftpixel
+# 5. Die Spitze ist das Ende, das vom Flight weg zeigt
+# Rückgabe: (Spitze, Punkt beim Flight, Pfeil-Maske, Schaft-Maske) oder None, wenn kein sicherer Schaft gefunden wurde
+def fit_shaft_line(mask):
+    dist = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
+
+    # Flight = größter dicker Bereich, wieder auf seine volle Breite aufgedickt
+    thick = (dist > FLIGHT_MIN_HALF_WIDTH).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(thick, 8)
+    if n < 2:
+        return None
+    flight_core = lab == 1 + np.argmax(st[1:, cv2.CC_STAT_AREA])
+    r = 2 * FLIGHT_MIN_HALF_WIDTH + 1
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+    flight = (cv2.dilate(flight_core.astype(np.uint8), k) > 0) & mask
+    flight_pts = np.argwhere(flight)[:, ::-1].astype(np.float32)
+    flight_center = flight_pts.mean(axis=0)
+    # Größe des Flights (Durchmesser eines Kreises mit gleicher Fläche) -> daraus die maximale Schaftlänge
+    flight_size = 2 * np.sqrt(len(flight_pts) / np.pi)
+    max_len = SHAFT_MAX_LEN_FACTOR * flight_size
+
+    # Schaft = alles Dünne außerhalb des Flights, als (x, y)-Punkte
+    shaft = mask & ~flight
+    shaft_pts = np.argwhere(shaft)[:, ::-1].astype(np.float32)
+    if len(shaft_pts) < SHAFT_MIN_INLIERS:
+        return None
+
+    segs = cv2.HoughLinesP(shaft.astype(np.uint8) * 255, 1, np.pi / 180, SHAFT_HOUGH_THRESHOLD,
+                           minLineLength=SHAFT_MIN_LENGTH, maxLineGap=SHAFT_MAX_GAP)
+    if segs is None:
+        return None
+
+    # Jede Hough-Richtung prüfen: Schaft vom Flight aus verfolgen
+    best = None
+    for x1, y1, x2, y2 in segs[:, 0]:
+        start = np.array([x1, y1], dtype=np.float32)
+        d = np.array([x2 - x1, y2 - y1], dtype=np.float32)
+        length = np.hypot(d[0], d[1])
+        if length == 0:
+            continue
+        d /= length
+        normal = np.array([-d[1], d[0]])
+        # Die Linie muss durch den Flight gehen
+        if abs((flight_center - start) @ normal) > SHAFT_MAX_FLIGHT_DIST:
+            continue
+        # Richtung vom Flight zur Spitze: dorthin, wo das Hough-Stück liegt
+        if ((start + d * length / 2) - flight_center) @ d < 0:
+            d = -d
+        chain = trace_shaft(shaft_pts, flight_pts, flight_center, d, start, normal, max_len)
+        if chain is not None and (best is None or len(chain) > len(best)):
+            best = chain
+    if best is None or len(best) < SHAFT_MIN_INLIERS:
+        return None
+
+    # Gerade genau durch die verfolgten Schaftpixel legen und einmal nachverfolgen (Richtung ist jetzt genauer)
+    pts = shaft_pts[best]
+    vx, vy, x0, y0 = cv2.fitLine(pts, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+    d = np.array([vx, vy], dtype=np.float32)
+    origin = np.array([x0, y0], dtype=np.float32)
+    if ((pts.mean(axis=0) - flight_center) @ d) < 0:
+        d = -d
+    chain = trace_shaft(shaft_pts, flight_pts, flight_center, d, origin, np.array([-d[1], d[0]]), max_len)
+    if chain is not None and len(chain) >= SHAFT_MIN_INLIERS:
+        pts = shaft_pts[chain]
+        vx, vy, x0, y0 = cv2.fitLine(pts, cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        d = np.array([vx, vy], dtype=np.float32)
+        origin = np.array([x0, y0], dtype=np.float32)
+
+    # Entlang der Linie: Punkt beim Flight und Spitze (Schaftpixel am weitesten vom Flight entfernt)
+    t_flight = (flight_center - origin) @ d
+    t_shaft = (pts - origin) @ d
+    t_tip = t_shaft[np.argmax(np.abs(t_shaft - t_flight))]
+    tip = origin + d * t_tip
+    back = origin + d * t_flight
+
+    dart_mask = flight.copy()
+    shaft_mask = np.zeros_like(mask)
+    shaft_mask[pts[:, 1].astype(int), pts[:, 0].astype(int)] = True
+    dart_mask |= shaft_mask
+    return (int(round(tip[0])), int(round(tip[1]))), (int(round(back[0])), int(round(back[1]))), dart_mask, shaft_mask
+
+
+# SCHAFT VOM FLIGHT AUS VERFOLGEN
+# Geht vom Rand des Flights entlang der Richtung d und sammelt Schaftpixel ein, die nah an der Linie liegen.
+# Kleine Lücken (bis SHAFT_MAX_GAP) werden übersprungen, bei einer größeren Lücke ist der Schaft zu Ende.
+# Nach max_len (abhängig von der Flight-Größe) wird abgeschnitten -> Schatten oder Nachbarpfeile weiter weg fallen raus.
+# Rückgabe: Indizes der Schaftpixel oder None, wenn der Schaft nicht direkt am Flight anfängt
+def trace_shaft(shaft_pts, flight_pts, flight_center, d, line_pt, normal, max_len):
+    off = np.abs((shaft_pts - line_pt) @ normal)
+    t = (shaft_pts - flight_center) @ d
+    t_edge = float(((flight_pts - flight_center) @ d).max())  # Rand des Flights in Richtung Spitze
+    cand = np.nonzero((off <= SHAFT_INLIER_DIST) & (t > t_edge - SHAFT_INLIER_DIST))[0]
+    if len(cand) == 0:
+        return None
+    order = cand[np.argsort(t[cand])]
+    ts = t[order]
+    # Der Schaft muss direkt am Flight anfangen
+    if ts[0] - t_edge > SHAFT_MAX_GAP:
+        return None
+    gaps = np.diff(ts)
+    stop = np.nonzero(gaps > SHAFT_MAX_GAP)[0]
+    end = stop[0] + 1 if len(stop) else len(ts)
+    keep = order[:end]
+    keep = keep[t[keep] <= t_edge + max_len]
+    return keep
+
+
 # 4. BILDVERARBEITUNG & SAM2
 # use_sam2=False (Modus "Nur Schnell") -> die Achse kommt IMMER aus dem Differenzbild, SAM2 wird nie benutzt
 # Führt Differenz, SAM2 und Achsenberechnung aus und erzeugt ein Visualisierungsbild
+# Rückgabe: (Linie oder None, SAM2-/Debug-Bild, Differenzbild)
 def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, use_sam2=True):
     debug_img = img_new.copy()
 
@@ -109,10 +238,13 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
     thresh = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
     thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
 
+    # Reines Differenzbild (schwarz/weiß) fürs Dashboard: genau das Bild, aus dem der Pfeil herausgefiltert wird
+    diff_img = cv2.cvtColor(thresh, cv2.COLOR_GRAY2BGR)
+
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(thresh, 8)
     if num_labels < 2:
         cv2.putText(debug_img, f"Kam {cid}: Keine Differenz", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
-        return None, debug_img
+        return None, debug_img, diff_img
 
     largest_label = 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])
     coords_diff = np.argwhere(labels == largest_label)
@@ -128,6 +260,28 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
             k_old = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * OLD_DART_MARGIN + 1, 2 * OLD_DART_MARGIN + 1))
             old_mask = cv2.dilate(old_mask.astype(np.uint8), k_old) > 0
         print(f"Kamera {cid}: {len(old_masks)} alte(r) Pfeil(e) in der Scheibe -> werden ausgeschlossen")
+
+    # NUR SCHNELL MIT SCHAFT-LINIE: Richtung aus dem Schaft statt aus dem Flight
+    if not use_sam2 and USE_SHAFT_LINE:
+        mask = hysteresis_mask(gray_diff, thresh) if USE_DIFF_HYSTERESIS else thresh > 0
+        if old_mask is not None:
+            mask &= ~old_mask
+        shaft_line = fit_shaft_line(mask)
+        if shaft_line is not None:
+            (tx, ty), (bx, by), dart_mask, shaft_mask = shaft_line
+            # Pfeil türkis einfärben, verwendete Schaftpixel grün, Linie gelb, Spitze rot
+            overlay = debug_img.copy()
+            overlay[dart_mask] = (255, 255, 0)
+            overlay[shaft_mask] = (0, 255, 0)
+            debug_img = cv2.addWeighted(overlay, 0.5, debug_img, 0.5, 0)
+            cv2.line(debug_img, (tx, ty), (bx, by), (0, 255, 255), 2)
+            cv2.circle(debug_img, (tx, ty), 6, (0, 0, 255), -1)
+            cv2.putText(debug_img, f"Kam {cid}: Schaft-Linie", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                        (255, 255, 0), 2)
+            print(f"Kamera {cid}: Schaft-Linie gefunden")
+            remember_dart(cid, dart_mask, img_new)  # diesen Pfeil für die nächsten Würfe merken
+            return (transform_point((tx, ty), H), transform_point((bx, by), H)), debug_img, diff_img
+        print(f"Kamera {cid}: kein klarer Schaft im Differenzbild")
 
     # GANZER NEUER PFEIL AUS DEM DIFFERENZBILD (Flight + Schaft + Spitze, ohne alte Pfeile)
     dart_diff = collect_dart_diff(labels, stats, num_labels, largest_label, old_mask)
@@ -166,7 +320,8 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
                 and old_share <= 0.2
 
         # Im Modus "Nur Schnell" wird auch ein unklarer Fleck ausgewertet (kein Rückfall auf SAM2)
-        if clear_diff or not use_sam2:
+        # Mit Schaft-Linie nicht mehr: dann lieber keine Linie als eine quer über den Flight
+        if clear_diff or (not use_sam2 and not USE_SHAFT_LINE):
             idx_min, idx_max = np.argmin(projections), np.argmax(projections)
             # Endpunkte AUF der Hauptachse statt Randpixel (am breiten Flight wäre das eine Ecke -> schiefe Linie)
             p_min = mean_yx + principal_axis * projections[idx_min]
@@ -195,7 +350,13 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
             remember_dart(cid, dart_diff, img_new)  # diesen Pfeil für die nächsten Würfe merken
             pt1_warp = transform_point((x1, y1), H)
             pt2_warp = transform_point((x2, y2), H)
-            return (pt1_warp, pt2_warp), debug_img
+            return (pt1_warp, pt2_warp), debug_img, diff_img
+
+        if not use_sam2:
+            cv2.putText(debug_img, f"Kam {cid}: kein sicherer Pfeil", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                        (0, 0, 255), 2)
+            print(f"Kamera {cid}: kein sicherer Pfeil -> keine Linie (Laenglichkeit {elongation:.1f})")
+            return None, debug_img, diff_img
 
         print(f"Kamera {cid}: Differenz unklar (Laenglichkeit {elongation:.1f}, Anteil {share:.0%}) -> SAM2")
 
@@ -255,7 +416,7 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
     if best_idx == -1:
         cv2.putText(debug_img, f"Kam {cid}: SAM2 Maske ungueltig", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255),
                     2)
-        return None, debug_img
+        return None, debug_img, diff_img
 
     mask = masks[best_idx].astype(bool)
     if mask.ndim == 3: mask = mask[0]
@@ -289,7 +450,7 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
 
     coords_mask = np.argwhere(mask)
     if len(coords_mask) == 0:
-        return None, debug_img
+        return None, debug_img, diff_img
 
     # Alte Pfeile zur Kontrolle rot einfärben (werden ausgeschlossen)
     if old_mask is not None:
@@ -344,4 +505,4 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
     pt1_warp = transform_point((x1, y1), H)
     pt2_warp = transform_point((x2, y2), H)
 
-    return (pt1_warp, pt2_warp), debug_img
+    return (pt1_warp, pt2_warp), debug_img, diff_img

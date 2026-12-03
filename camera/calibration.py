@@ -24,6 +24,7 @@ def calibrate_camera(cap, cam_id):
 
     print(f"\n=== KAMERA {cam_id} KALIBRIEREN ===")
     print("Klicke: 1. Double-20 | 2. Double-6 | 3. Double-3 | 4. Double-11")
+    print("Jeweils genau in die MITTE des Double-Rings klicken (passt zu den Ringgrößen in config.py)")
 
     H = None
     while True:

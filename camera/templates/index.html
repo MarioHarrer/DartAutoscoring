@@ -2,11 +2,11 @@
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<!-- NEU: Damit Handys die Seite in echter Breite darstellen (sonst greifen die Handy-Regeln nicht) -->
+<!-- Damit Handys die Seite in echter Breite darstellen (sonst greifen die Handy-Regeln nicht) -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dart Auto-Score Dashboard</title>
 <style>
-        /* NEU: Kompaktes, responsives Layout - Bedienung oben in einer Leiste, Resultat sofort sichtbar */
+        /* Kompaktes, responsives Layout - Bedienung oben in einer Leiste, Resultat sofort sichtbar */
         * { box-sizing: border-box; }
         body { font-family: Arial, sans-serif; background-color: #1e1e1e; color: white; margin: 0; padding: 12px; }
         h1 { font-size: 20px; margin: 0 0 10px 0; }
@@ -21,17 +21,17 @@
         .btn-active { background-color: #28a745; color: white; cursor: pointer; opacity: 1; }
         .btn-inactive { background-color: #6c757d; color: #ccc; cursor: not-allowed; opacity: 0.5; }
 
-        /* NEU: Umschalter Manuell / Automatisch */
+        /* Umschalter Manuell / Automatisch */
         .mode-selected { background-color: #007bff; color: white; }
         .mode-unselected { background-color: #444; color: #ccc; }
         .auto-status { display: block; margin: 0 0 6px 0; padding: 5px 10px; border-radius: 4px; background-color: #1e1e1e; font-size: 14px; }
         .controls button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-        /* NEU: Umschalter Auswertung Schnell / Genau */
+        /* Umschalter Auswertung Schnell / Genau */
         .analysis-info { display: block; margin: 0 0 6px 0; color: #ccc; font-size: 13px; }
         .mode-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-        /* NEU: Ansichten - links das Resultat (quadratisch, so groß wie möglich), rechts SAM2 und Live-Bild */
+        /* Ansichten - links das Resultat (quadratisch, so groß wie möglich), rechts SAM2 und Live-Bild */
         .views { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; align-items: start; }
         .side { display: flex; flex-direction: column; gap: 12px; }
         .panel { background-color: #2d2d2d; padding: 10px; border-radius: 8px; }
@@ -74,9 +74,9 @@
 <body>
 <h1>Dart Tracker Dashboard</h1>
 
-<!-- NEU: Alle Bedienelemente kompakt in einer Leiste -->
+<!-- Alle Bedienelemente kompakt in einer Leiste -->
 <div class="toolbar">
-<!-- NEU: Umschalter Manuell / Automatisch mit Statusanzeige -->
+<!-- Umschalter Manuell / Automatisch mit Statusanzeige -->
 <div class="mode-controls">
 <h3>Modus</h3>
 <button onclick="setMode('manual')" id="btn-mode-manual" class="mode-selected">Manuell</button>
@@ -84,10 +84,10 @@
 <span id="auto-status" class="auto-status">Manueller Modus</span>
 </div>
 
-    <!-- NEU: Umschalter Auswertung Schnell (SAM2 small) / Genau (SAM2 large) -->
+    <!-- Umschalter Auswertung Schnell (SAM2 small) / Genau (SAM2 large) -->
 <div class="mode-controls">
 <h3>Auswertung</h3>
-<!-- NEU: Nur Schnellmodus, ganz ohne SAM2 (am schnellsten) -->
+<!-- Nur Schnellmodus, ganz ohne SAM2 (am schnellsten) -->
 <button onclick="setAnalysisMode('diff')" id="btn-analysis-diff" class="mode-unselected">Nur Schnell (ohne SAM2)</button>
 <button onclick="setAnalysisMode('fast')" id="btn-analysis-fast" class="mode-unselected">Schnell (SAM2 small)</button>
 <button onclick="setAnalysisMode('precise')" id="btn-analysis-precise" class="mode-selected">Genau (SAM2 large)</button>
@@ -107,18 +107,28 @@
 <button onclick="toggleCamera(1)" id="btn-cam-1" class="btn-active">Kamera 2</button>
 <button onclick="toggleCamera(2)" id="btn-cam-2" class="btn-active">Kamera 3</button>
 </div>
+
+    <!-- Testaufnahme: letzten Wurf mit dem echten Ergebnis speichern (zum Messen der Erkennung) -->
+<div class="controls">
+<h3>Testaufnahme</h3>
+<input id="truth" placeholder="z.B. T20, D16, S5, 25, 50, 0" style="padding: 6px; width: 170px; margin: 0 6px 6px 0;">
+<button onclick="saveTestThrow()" style="background-color: #6f42c1; color: white;">Wurf speichern</button>
+<span id="testdata-info" class="analysis-info"></span>
+</div>
 </div>
 
-<!-- NEU: Resultat links groß, SAM2 Segmentierung und Live View rechts daneben -->
+<!-- Resultat links groß, SAM2 Segmentierung, Differenzbild und Live View rechts daneben -->
 <div class="views">
 <div class="panel panel-result"><h3>Top Down (Resultat)</h3><img src="/stream/result" alt="Result"></div>
 <div class="side">
 <div class="panel"><h3>SAM2 Segmentierung</h3><img src="/stream/debug" alt="Debug"></div>
+<!-- Differenzbild: das Schwarz-Weiß-Bild, aus dem der Pfeil herausgefiltert wird (zum Finden von Fehlmessungen) -->
+<div class="panel"><h3>Differenzbild</h3><img src="/stream/diff" alt="Differenz"></div>
 <div class="panel"><h3>Live View Kameras</h3><img src="/stream/live" alt="Live View"></div>
 </div>
 </div>
 
-<!-- NEU: Homografie zum Aufklappen (wird nur zum Prüfen der Kalibrierung gebraucht) -->
+<!-- Homografie zum Aufklappen (wird nur zum Prüfen der Kalibrierung gebraucht) -->
 <details class="panel panel-extra">
 <summary>Homografie Entzerrung anzeigen</summary>
 <img src="/stream/homography" alt="Homography">
@@ -133,6 +143,17 @@
                 console.log("Kamera Toggle Response:", data);
             })
             .catch(err => console.error("Fehler beim Umschalten der Kamera:", err));
+    }
+
+    // Speichert den letzten Wurf mit dem echten Ergebnis als Testaufnahme
+    function saveTestThrow() {
+        const truth = document.getElementById('truth').value;
+        fetch('/api/testdata/save', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ truth })
+        })
+            .then(res => res.json())
+            .then(data => { document.getElementById('testdata-info').textContent = data.status; })
+            .catch(err => console.error("Fehler beim Speichern der Testaufnahme:", err));
     }
 </script>
 

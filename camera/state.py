@@ -15,6 +15,7 @@ dashboard_frames = {
     "live": None,
     "result": None,
     "debug": None,
+    "diff": None,
     "homography": None
 }
 
@@ -35,6 +36,9 @@ auto_status = "Manueller Modus"  # Text für die Statusanzeige im Dashboard
 # (zusätzlich "diff" = Nur Schnell)
 # Wird beim Laden der Modelle in analysis_modes.py auf DEFAULT_ANALYSIS_MODE gesetzt
 analysis_mode = None
+
+# Letzter ausgewerteter Wurf (Hintergründe, Wurfbilder, Homographien), damit er als Testaufnahme gespeichert werden kann
+last_throw = None
 
 
 # Setzt den Statustext, den das Dashboard im Automatik-Modus anzeigt

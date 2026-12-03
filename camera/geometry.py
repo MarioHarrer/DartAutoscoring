@@ -2,7 +2,10 @@
 # Reine Rechenfunktionen ohne Kamera und ohne SAM2 -> einzeln testbar.
 import numpy as np
 
-from config import CENTER, SEGMENTS, SIZE, OUTLIER_MAX_DIST
+from config import (
+    CENTER, SEGMENTS, SIZE, OUTLIER_MAX_DIST,
+    BOARD_BULL_MM, BOARD_SINGLE_BULL_MM, BOARD_TRIPLE_MM, BOARD_DOUBLE_MM, PX_PER_MM,
+)
 
 
 # 3. MATHEMATIK & GEOMETRIE
@@ -14,9 +17,12 @@ def get_score(x, y):  # Pixel Koordinaten
     r = np.sqrt(
         dx ** 2 + dy ** 2)  # Das ist der klassische Satz des Pythagoras. Es berechnet die direkte Luftlinie in Pixeln vom Bullseye bis zum Dartpfeil.
 
-    R_BULL, R_SINGLE_BULL = 14, 35  # Das innere, rote Bullseye ist 14 Pixel groß. Das äußere, grüne Single Bull geht bis 35 Pixel.
-    R_TRIPLE_START, R_TRIPLE_END = 195, 220
-    R_DOUBLE_START, R_DOUBLE_END = 315, 360
+    # Ringe aus den Normmaßen (config.py) in Pixel umrechnen, passend zum Klickpunkt in der Mitte des Double-Rings:
+    # Das innere, rote Bullseye geht bis ca. 12 Pixel. Das äußere, grüne Single Bull geht bis ca. 31 Pixel.
+    # Triple ca. 191-206 Pixel, Double ca. 312-328 Pixel, danach ist man außerhalb der Scheibe.
+    R_BULL, R_SINGLE_BULL = BOARD_BULL_MM * PX_PER_MM, BOARD_SINGLE_BULL_MM * PX_PER_MM
+    R_TRIPLE_START, R_TRIPLE_END = (m * PX_PER_MM for m in BOARD_TRIPLE_MM)
+    R_DOUBLE_START, R_DOUBLE_END = (m * PX_PER_MM for m in BOARD_DOUBLE_MM)
 
     # bis hier auf der homographie
 

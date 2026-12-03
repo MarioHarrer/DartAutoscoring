@@ -75,6 +75,7 @@ def main():
 
         # Aktive Kamera-Schleife, läuft solange system_active = True ist
         debug_frames = []  # Einmalig vor der Schleife leeren
+        diff_frames = []  # Differenzbilder der Kameras (was als Pfeil erkannt wurde)
 
         # Zustand für den Automatik-Modus
         auto_bg = None  # Hintergrund vor dem nächsten Wurf (pro Kamera)
@@ -116,6 +117,9 @@ def main():
 
             if debug_frames:
                 state.dashboard_frames["debug"] = np.hstack(debug_frames)
+
+            if diff_frames:
+                state.dashboard_frames["diff"] = np.hstack(diff_frames)
 
             # AUTOMATIK-MODUS (Ruhe -> Bewegung -> Ruhe)
             if state.auto_mode and frames:
@@ -243,6 +247,7 @@ def main():
                 print("\nAnalysiere Wurf...")
                 state.global_app_state['lines_data'] = []
                 debug_frames = []
+                diff_frames = []
                 c_idx = 0
                 t_total = time.perf_counter()  # Zeitmessung für den ganzen Wurf
 
@@ -258,7 +263,7 @@ def main():
                 for cid in frames:
                     if cid in matrices and cid in backgrounds:
                         t_cam = time.perf_counter()  # Zeitmessung pro Kamera
-                        line_pts, debug_img = process_camera_dart(
+                        line_pts, debug_img, diff_img = process_camera_dart(
                             backgrounds[cid], frames[cid], matrices[cid], predictor, cid=cid, use_fast=use_fast,
                             use_sam2=use_sam2
                         )
@@ -276,7 +281,12 @@ def main():
                             print(f"Kamera {cid}: Kein Pfeil erkannt.")
 
                         debug_frames.append(cv2.resize(debug_img, (400, 300)))
+                        diff_frames.append(cv2.resize(diff_img, (400, 300)))
                     c_idx += 1
+
+                # Letzten Wurf merken, damit er im Dashboard als Testaufnahme gespeichert werden kann
+                state.last_throw = {"backgrounds": dict(backgrounds), "frames": dict(frames),
+                                    "matrices": dict(matrices)}
 
                 print(f"⏱️ Auswertung gesamt: {time.perf_counter() - t_total:.2f} s "
                       f"(Modus: {ms['label']}, SAM2-Modell: {model_size or 'keins'})")

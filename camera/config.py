@@ -88,6 +88,24 @@ DART_PART_MAX_DIST = 25  # Max. seitlicher Abstand (Pixel) eines Flecks zur Pfei
 DART_PART_MAX_ALONG = 4.0  # Wie weit (x Länge des Flights) ein Fleck entlang der Achse entfernt sein darf
 POINT_COVER_WEIGHT = 0.5  # Wie stark Masken bevorzugt werden, die ALLE Klickpunkte (bis zur Spitze) enthalten
 
+# SCHAFT-LINIE (nur Modus "Nur Schnell")
+# Die Richtung des Pfeils wird aus dem dünnen Schaft berechnet (Hough + fitLine), nicht mehr aus dem Flight.
+# Der Flight wird nur noch gebraucht, um zu wissen, auf welcher Seite die Spitze ist.
+# Wird kein sicherer Schaft gefunden, liefert die Kamera lieber keine Linie als eine falsche.
+USE_SHAFT_LINE = True  # False = alte Berechnung über die Hauptachse des Flights (zum Vergleichen)
+FLIGHT_MIN_HALF_WIDTH = 4  # Pixel, die weiter als das vom Rand weg sind, gehören zum dicken Flight
+SHAFT_HOUGH_THRESHOLD = 15  # Mindestanzahl Stimmen für eine Hough-Linie
+SHAFT_MIN_LENGTH = 15  # Mindestlänge eines Linienstücks in Pixel
+SHAFT_MAX_GAP = 30  # So große Lücken im Schaft werden überbrückt (Pixel)
+SHAFT_INLIER_DIST = 4  # Pixel, die so nah an der Linie liegen, gehören zum Schaft
+SHAFT_MIN_INLIERS = 40  # Weniger Schaftpixel auf der Linie = kein sicherer Schaft
+SHAFT_MAX_FLIGHT_DIST = 25  # So nah muss die Schaftlinie am Flight-Mittelpunkt vorbeigehen (Pixel)
+SHAFT_MAX_LEN_FACTOR = 3.0  # Schaft + Spitze sind höchstens so viel mal so lang wie der Flight groß ist
+# Hysterese: schwach veränderte Pixel zählen nur, wenn sie an einem stark veränderten Pixel hängen
+# (füllt Lücken im dünnen Schaft, ohne Rauschen dazuzunehmen)
+USE_DIFF_HYSTERESIS = True
+DIFF_LOW_THRESHOLD = 15  # Grauwert-Unterschied für "schwach verändert" (stark = 35)
+
 # Ziel-Koordinaten für die Homographie (Double-Ring)
 # ZIEL-SCHABLONE FÜR DIE ENTZERRUNG:
 # Diese 4 perfekten Koordinaten geben der Mathematik das Ziel vor.
@@ -100,6 +118,16 @@ DST_PTS = np.array([
     [80, 400]  # Double 11
 ], dtype="float32")
 
+# SCHEIBEN-MASSE (Steeldart-Norm, Radius vom Mittelpunkt in mm)
+# Die Ringe werden aus den echten Maßen berechnet statt aus fest eingetragenen Pixelwerten.
+BOARD_BULL_MM = 6.35  # Bull (rot)
+BOARD_SINGLE_BULL_MM = 15.9  # Single Bull (grün)
+BOARD_TRIPLE_MM = (99, 107)  # Triple-Ring innen / außen
+BOARD_DOUBLE_MM = (162, 170)  # Double-Ring innen / außen
+# Wo beim Kalibrieren geklickt wird: Mitte des Double-Rings. Dieser Punkt liegt in der Draufsicht bei 320 Pixel.
+CALIB_RADIUS_MM = 166
+PX_PER_MM = 320 / CALIB_RADIUS_MM
+
 # Reihenfolge der Dart-Felder im Uhrzeigersinn
 # Wird genutzt, um die berechnung des Pfeils in Punkte umzuwandeln.
 SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5]
@@ -107,3 +135,7 @@ SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 
 # ADRESSEN
 BACKEND_SCORE_URL = "http://localhost:8080/api/dart/score"  # Quarkus-Backend, an das der Score geschickt wird
 DASHBOARD_PORT = 5000  # Port des Flask-Dashboards
+
+# TESTAUFNAHMEN
+# Ordner, in dem gespeicherte Würfe (Hintergrund, Wurfbild, Homographie + echtes Ergebnis) landen
+TESTDATA_DIR = os.path.join(BASE_DIR, "testdata")
