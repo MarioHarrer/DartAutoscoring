@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 import state
+import steps_view
 from config import (
     USE_FAST_MODE, FAST_MIN_ELONGATION, FAST_MIN_AREA, FAST_MIN_SHARE,
     USE_OLD_DART_MEMORY, OLD_DART_MAX, OLD_DART_MATCH_DIFF, OLD_DART_WEIGHT, OLD_DART_MARGIN,
@@ -233,9 +234,11 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
 
     gray_diff = cv2.cvtColor(diff, cv2.COLOR_BGR2GRAY)
     _, thresh = cv2.threshold(gray_diff, 35, 255, cv2.THRESH_BINARY)
+    thresh_raw = thresh.copy()  # für die Zwischenschritte im Dashboard
 
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     thresh = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, kernel)
+    thresh_open = thresh.copy()
     thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, kernel)
 
     # Reines Differenzbild (schwarz/weiß) fürs Dashboard: genau das Bild, aus dem der Pfeil herausgefiltert wird
@@ -243,6 +246,7 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
 
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(thresh, 8)
     if num_labels < 2:
+        steps_view.remember(cid, img_ref, img_new, diff, gray_diff, thresh_raw, thresh_open, thresh)
         cv2.putText(debug_img, f"Kam {cid}: Keine Differenz", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
         return None, debug_img, diff_img
 
@@ -261,9 +265,15 @@ def process_camera_dart(img_ref, img_new, H, predictor, cid=0, use_fast=True, us
             old_mask = cv2.dilate(old_mask.astype(np.uint8), k_old) > 0
         print(f"Kamera {cid}: {len(old_masks)} alte(r) Pfeil(e) in der Scheibe -> werden ausgeschlossen")
 
+    # Hysterese nur im Modus "Nur Schnell", wird auch für die Zwischenschritte gebraucht
+    use_shaft = not use_sam2 and USE_SHAFT_LINE
+    hyst = hysteresis_mask(gray_diff, thresh) if use_shaft and USE_DIFF_HYSTERESIS else None
+    steps_view.remember(cid, img_ref, img_new, diff, gray_diff, thresh_raw, thresh_open, thresh,
+                        labels, largest_label, old_mask, hyst)
+
     # NUR SCHNELL MIT SCHAFT-LINIE: Richtung aus dem Schaft statt aus dem Flight
-    if not use_sam2 and USE_SHAFT_LINE:
-        mask = hysteresis_mask(gray_diff, thresh) if USE_DIFF_HYSTERESIS else thresh > 0
+    if use_shaft:
+        mask = hyst.copy() if hyst is not None else thresh > 0
         if old_mask is not None:
             mask &= ~old_mask
         shaft_line = fit_shaft_line(mask)

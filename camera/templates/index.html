@@ -117,11 +117,11 @@
 </div>
 </div>
 
-<!-- Resultat links groß, SAM2 Segmentierung, Differenzbild und Live View rechts daneben -->
+<!-- Resultat links groß, Pfeilerkennung, Differenzbild und Live View rechts daneben -->
 <div class="views">
 <div class="panel panel-result"><h3>Top Down (Resultat)</h3><img src="/stream/result" alt="Result"></div>
 <div class="side">
-<div class="panel"><h3>SAM2 Segmentierung</h3><img src="/stream/debug" alt="Debug"></div>
+<div class="panel"><h3>Pfeilerkennung</h3><img src="/stream/debug" alt="Debug"></div>
 <!-- Differenzbild: das Schwarz-Weiß-Bild, aus dem der Pfeil herausgefiltert wird (zum Finden von Fehlmessungen) -->
 <div class="panel"><h3>Differenzbild</h3><img src="/stream/diff" alt="Differenz"></div>
 <div class="panel"><h3>Live View Kameras</h3><img src="/stream/live" alt="Live View"></div>
@@ -132,6 +132,17 @@
 <details class="panel panel-extra">
 <summary>Homografie Entzerrung anzeigen</summary>
 <img src="/stream/homography" alt="Homography">
+</details>
+
+<!-- Zwischenschritte des Differenzbildes nach dem letzten Wurf, pro Kamera -->
+<details class="panel panel-extra" id="steps-panel">
+<summary>Zwischenschritte Differenzbild anzeigen</summary>
+<div style="margin-top: 10px;">
+<button onclick="showSteps(0)">Kamera 1</button>
+<button onclick="showSteps(1)">Kamera 2</button>
+<button onclick="showSteps(2)">Kamera 3</button>
+</div>
+<img id="steps-img" alt="Zwischenschritte">
 </details>
 
 <script>
@@ -155,6 +166,24 @@
             .then(data => { document.getElementById('testdata-info').textContent = data.status; })
             .catch(err => console.error("Fehler beim Speichern der Testaufnahme:", err));
     }
+
+    // Zwischenschritte: einzelnes Bild jede Sekunde neu laden, nur solange der Bereich aufgeklappt ist
+    let stepsCam = 0;
+    let stepsTimer = null;
+    function loadSteps() {
+        document.getElementById('steps-img').src = `/steps/${stepsCam}?t=${Date.now()}`;
+    }
+    function showSteps(cid) {
+        stepsCam = cid;
+        loadSteps();
+    }
+    document.getElementById('steps-panel').addEventListener('toggle', e => {
+        clearInterval(stepsTimer);
+        if (e.target.open) {
+            loadSteps();
+            stepsTimer = setInterval(loadSteps, 1000);
+        }
+    });
 </script>
 
 <script src="{{ url_for('static', filename='dashboard.js') }}"></script>

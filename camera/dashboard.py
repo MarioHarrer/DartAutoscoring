@@ -207,6 +207,17 @@ def video_feed(frame_key):
     return Response(generate_web_stream(frame_key), mimetype='multipart/x-mixed-replace; boundary=frame')
 
 
+# Zwischenschritte als einzelnes Bild statt als Stream, damit keine Browser-Verbindung dauerhaft belegt ist
+@app.route('/steps/<int:cid>')
+def steps_image(cid):
+    frame = state.dashboard_frames.get(f"steps_{cid}")
+    if frame is None:
+        frame = np.zeros((300, 400, 3), dtype=np.uint8)
+        cv2.putText(frame, "Noch kein Wurf ausgewertet", (20, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    ret, buffer = cv2.imencode('.jpg', frame)
+    return Response(buffer.tobytes(), mimetype='image/jpeg')
+
+
 @app.route('/')
 def index():
     # Übergibt dem HTML, ob gerade ein Kamerawurf aktiv ist und welche Kamera an/aus ist

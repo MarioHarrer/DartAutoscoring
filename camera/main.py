@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 import state
+import steps_view
 from analysis_modes import load_models, get_mode_settings
 from auto_mode import auto_small_gray, auto_changed_ratio
 from calibration import calibrate_camera
@@ -282,6 +283,7 @@ def main():
 
                         debug_frames.append(cv2.resize(debug_img, (400, 300)))
                         diff_frames.append(cv2.resize(diff_img, (400, 300)))
+                        state.dashboard_frames[f"steps_{cid}"] = steps_view.compose(cid, debug_img)
                     c_idx += 1
 
                 # Letzten Wurf merken, damit er im Dashboard als Testaufnahme gespeichert werden kann

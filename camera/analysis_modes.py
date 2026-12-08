@@ -33,7 +33,7 @@ ANALYSIS_MODES = {
     "fast": {"label": "Schnell", "model": "small", "fast_mode": True},
     "precise": {"label": "Genau", "model": "large", "fast_mode": False},
 }
-DEFAULT_ANALYSIS_MODE = "precise"  # Mit diesem Modus startet das Programm
+DEFAULT_ANALYSIS_MODE = "diff"  # Mit diesem Modus startet das Programm
 
 # Geladene SAM2-Modelle: {"small": Predictor, "large": Predictor}
 predictors = {}
